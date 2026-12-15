@@ -96,6 +96,37 @@ const PASSIVES = {
   fallback: { name: "Aplomo inicial", description: "Comienza con +6 de defensa durante la primera ronda.", trigger: "brace" }
 };
 
+// Cómo se ve una criatura al actuar: qué lanza al curar o proteger y cómo
+// golpea cuando ataca cuerpo a cuerpo. Solo afecta a la presentación.
+const ELEMENTS = { fuego: "fire", agua: "water", viento: "wind", rayo: "lightning" };
+const BEASTLY = new Set(["quadruped", "avian", "reptilian", "aquatic", "amphibian", "cephalopod", "serpentine"]);
+
+export function combatFlavor(card, concept, combat) {
+  const tags = concept.tags;
+  const text = [...concept.features, ...concept.tools, ...concept.knowledge, concept.profession ?? ""].join(" ").toLowerCase();
+  const supernatural = tags.some(tag => ["magic", "ritual", "supernatural"].includes(tag)) ||
+    ["elemental", "spiritual", "divine", "mythic"].includes(concept.nature) || ["mage", "summoner"].includes(combat.role);
+  const caster = tags.includes("alchemy") ? "alchemy"
+    : tags.includes("sound") ? "song"
+    : tags.includes("regeneration") && !tags.includes("fire") ? "water"
+    : tags.includes("regeneration") && tags.includes("fire") ? "embers"
+    : supernatural ? "magic"
+    : tags.includes("medicine") || /medicina|primeros auxilios|vendas/.test(text) ? "medic"
+    : tags.some(tag => ["armored", "burly", "carrier", "construction", "guardian"].includes(tag)) ? "bulwark"
+    : "mundane";
+  const beast = BEASTLY.has(concept.anatomy) && !concept.profession;
+  const strike = /cola de maza|martillo|maza/.test(text) ? "impact"
+    : /garra|zarpa/.test(text) ? "claws"
+    : /cuerno/.test(text) || /colmillos curvos/.test(text) ? "horn"
+    : /mandíbula|fauce/.test(text) ? "bite"
+    : concept.anatomy === "cephalopod" || /brazos prensiles|tentácul/.test(text) ? "lash"
+    : beast && tags.some(tag => ["canid", "feline", "bird", "dinosaur"].includes(tag)) ? "claws"
+    : /espada|daga|hacha|cuchill|filo/.test(text) ? "blade"
+    : "impact";
+  const element = ELEMENTS[combat.affinities[0]] ?? (tags.includes("fire") ? "fire" : tags.includes("storm") ? "lightning" : null);
+  return Object.freeze({ caster, strike, element });
+}
+
 export function prepareCombatant(card, rules = TRAINING_RULES) {
   const concept = getCreatureConcept(card);
   if (!concept || !card.stats || card.category === "aberration" || card.category === "essence") return null;
@@ -133,6 +164,6 @@ export function prepareCombatant(card, rules = TRAINING_RULES) {
     cost: rules.deployment[card.generation ?? 0] ?? combat.deploymentCost,
     maxHp: Math.round(rules.healthBase + stats.vitality * rules.healthPerVitality),
     basic: fallback, main, special: special === main ? ROLE_ALTERNATE[combat.role] : special,
-    passive: PASSIVES[trait]
+    passive: PASSIVES[trait], flavor: combatFlavor(card, concept, combat)
   };
 }

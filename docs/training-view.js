@@ -74,8 +74,9 @@ export function unitCard(unit, art, options = {}) {
   const shield = unit.shield ?? 0;
   const effects = Object.keys(unit.effects ?? {});
   const roleText = roles(unit);
+  const flavor = unit.flavor ?? {};
   return `<button type="button" class="unit-card${options.selected ? " is-selected" : ""}${options.focused ? " is-focused" : ""}${hp <= 0 ? " down" : ""}"
-    data-name="${escape(unit.name)}" aria-label="${escape([unit.name, options.label, options.inBattle ? hp + " de " + unit.maxHp + " de vitalidad" : roleText,options.condition].filter(Boolean).join(", "))}" ${attrs}>
+    data-name="${escape(unit.name)}" data-caster="${escape(flavor.caster ?? "mundane")}" data-strike="${escape(flavor.strike ?? "impact")}" data-element="${escape(flavor.element ?? "")}" aria-label="${escape([unit.name, options.label, options.inBattle ? hp + " de " + unit.maxHp + " de vitalidad" : roleText,options.condition].filter(Boolean).join(", "))}" ${attrs}>
     <div class="unit-fig">${art ? `<img src="${escape(art)}" alt="" decoding="async">` : ""}<span class="unit-badge">${options.inBattle ? "G" + unit.generation : "◈ " + unit.cost}</span></div>
     <div class="unit-copy"><strong>${escape(unit.name)}</strong>
     ${options.inBattle ? `<div class="life-track" aria-hidden="true"><div class="life-fill" style="width:${hp / unit.maxHp * 100}%"></div><div class="shield-fill" style="width:${shield / unit.maxHp * 100}%"></div></div>
