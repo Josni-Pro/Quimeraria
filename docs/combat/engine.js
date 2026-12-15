@@ -139,7 +139,16 @@ function resultIfFinished(state, limit = false) {
   const player = state.units.some(unit => unit.side === "player" && alive(unit));
   const enemy = state.units.some(unit => unit.side === "enemy" && alive(unit));
   if (player && enemy && !limit) return false;
-  const winner = player === enemy ? null : player ? "player" : "enemy";
+  let winner = player === enemy ? null : player ? "player" : "enemy";
+  // En la Arena, si se agota el tiempo gana quien conserva más vida.
+  if (!winner && player && enemy && state.rules.tiebreak === "health") {
+    const share = side => {
+      const units = state.units.filter(unit => unit.side === side);
+      return units.reduce((sum, unit) => sum + Math.max(0, unit.hp), 0) / units.reduce((sum, unit) => sum + unit.maxHp, 0);
+    };
+    const gap = share("player") - share("enemy");
+    winner = Math.abs(gap) < .01 ? null : gap > 0 ? "player" : "enemy";
+  }
   state.result = { winner, reason: limit && player && enemy ? "limit" : "incapacitation", rounds: state.round };
   state.phase = "finished";
   emit(state, "result", state.result);

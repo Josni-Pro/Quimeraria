@@ -4,7 +4,7 @@ import { prepareCombatant } from "./combat/skills.js";
 import { budgetUsed, issueOrder, startCombat, validateFormation } from "./combat/engine.js";
 import { advanceCombat, finishCombat } from "./combat/bots.js";
 import { grantSealedPacks } from "./pack-transactions.js";
-import { ARCHETYPES, ARENA_DIFFICULTY, ARENA_HISTORY_LIMIT, ARENA_RANKS, ARENA_RULES, CHAMPIONS, CHALLENGES, ranking } from "./arena-config.js";
+import { ARCHETYPES, ARENA_BONUSES, ARENA_DIFFICULTY, ARENA_HISTORY_LIMIT, ARENA_RANKS, ARENA_RULES, CHAMPIONS, CHALLENGES, ranking } from "./arena-config.js";
 import { resolveCondition } from "./health.js";
 import { arenaProgress } from "./arena-records.js";
 
@@ -91,7 +91,24 @@ export function rewardQuote(offer, playerBudget, opponentBudget) {
   const advantage = Math.max(0, playerBudget-opponentBudget);
   const handicap = Math.max(0, opponentBudget-playerBudget);
   return { gain:Math.max(6,gain-advantage*4)+Math.min(12,handicap*3), loss,
-    coins:Math.max(3,coins-advantage*2)+Math.min(8,handicap*2) };
+    coins:Math.max(Math.ceil(coins/2),coins-advantage)+Math.min(8,handicap*2) };
+}
+
+export const localDay = (time = Date.now()) => {
+  const date = new Date(time);
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+};
+
+// Desglose de los premios de una victoria: rapidez, sin bajas, racha y primera del día.
+export function victoryBonuses({ coins, rounds, flawless, streak, firstToday }) {
+  const lines = [];
+  const quick = ARENA_BONUSES.quick.find(([limit])=>rounds>0 && rounds<=limit);
+  if (quick) lines.push({ id:"quick", label:`${quick[2]} · ${rounds} rondas`, amount:Math.round(coins*quick[1]) });
+  if (flawless) lines.push({ id:"flawless", label:"Sin bajas", amount:Math.round(coins*ARENA_BONUSES.flawless) });
+  if (streak>1) lines.push({ id:"streak", label:`Racha de ${streak}`,
+    amount:Math.round(coins*Math.min(ARENA_BONUSES.streakCap,(streak-1)*ARENA_BONUSES.streakStep)) });
+  if (firstToday) lines.push({ id:"daily", label:"Primera victoria del día", amount:ARENA_BONUSES.daily });
+  return { lines:lines.filter(line=>line.amount>0), total:lines.reduce((sum,line)=>sum+line.amount,0) };
 }
 
 export function validateArenaTeam(slots, offer, available) {
@@ -187,16 +204,21 @@ function settle(game, arena, active, battle, outcome) {
   const firstChampion = win && offer.kind==="champion" && !arena.champions.includes(offer.key);
   const firstChallenge = win && offer.kind==="challenge" && !arena.challenges.includes(offer.key);
   const seals = firstChampion ? [CHAMPIONS[offer.key].pack] : firstChallenge ? [CHALLENGES[offer.key].pack] : [];
-  const payment = (win ? coins : 0)+(firstChampion ? CHAMPIONS[offer.key].coins : 0)+ranks.reduce((n,id)=>n+ARENA_RANKS[id][3],0);
+  const today = localDay();
+  const streak = win ? arena.streak+1 : 0;
+  const rounds = battle?.result?.rounds ?? (active.turns.length || 0);
+  const flawless = win && Boolean(battle?.units?.length) && battle.units.filter(unit=>unit.side==="player").every(unit=>unit.hp>0);
+  const bonuses = win ? victoryBonuses({ coins,rounds,flawless,streak,firstToday:arena.lastWinDay!==today })
+    : { lines:[],total:0 };
+  const payment = (win ? coins+bonuses.total : 0)+(firstChampion ? CHAMPIONS[offer.key].coins : 0)+ranks.reduce((n,id)=>n+ARENA_RANKS[id][3],0);
   const recovery = battleCondition(game,active,battle,outcome!=="withdraw");
   let next = { ...recovery.state, coins:game.coins+payment };
   for(const pack of seals) next = grantSealedPacks(next,pack,1).state;
   const receipt = { id:active.id, name:offer.name, family:offer.family, kind:offer.kind, difficulty:offer.difficulty,
-    outcome, delta:points-arena.points, points, coins:payment, packs:seals,ranks,
-    champion:firstChampion, challenge:firstChallenge, rounds:battle?.result?.rounds ?? (active.turns.length || 0),
+    outcome, delta:points-arena.points, points, coins:payment, baseCoins:win ? coins : 0, bonuses:bonuses.lines, packs:seals,ranks,
+    champion:firstChampion, challenge:firstChallenge, rounds,
     team:active.player.map(entry=>entry?.profile.name ?? null),health:recovery.changes,rested:recovery.rested };
-  const streak = win ? arena.streak+1 : 0;
-  next.arena = { ...arena,active:null,points,peak,serial:arena.serial+1,
+  next.arena = { ...arena,active:null,points,peak,serial:arena.serial+1,...(win && { lastWinDay:today }),
     wins:arena.wins+Number(win),losses:arena.losses+Number(loss),draws:arena.draws+Number(outcome==="draw"),
     streak,bestStreak:Math.max(streak,arena.bestStreak),
     champions:firstChampion ? [...arena.champions,offer.key] : arena.champions,

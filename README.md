@@ -157,6 +157,12 @@ node --test tests/vfx.mjs
 
 Las pruebas cubren probabilidades y progresión, la mejora de las quimeras, el tutorial, las expediciones por tiempo, ilustraciones y linajes, migración de partidas, consumo de recursos y recuperación de una revelación pendiente. Tras ajustar los costos, revisa la distribución de rarezas, la garantía de los sobres y la recuperación de moneda.
 
+## Ritmo de la Arena
+
+La Arena usa reglas propias (`ARENA_RULES` en `docs/arena-config.js`): 75 % más daño, curaciones y escudos 30 % más fuertes, presión que sube desde la ronda 5 y un límite de 12 rondas en el que gana quien conserve más vida. Los combates duran de 3 a 7 rondas en promedio.
+
+Cada victoria suma bonos a los óbolos base (`ARENA_BONUSES`): victoria fulminante (hasta 4 rondas, +50 %) o rápida (hasta 6, +25 %), sin bajas (+25 %), racha (+10 % por victoria seguida, hasta +50 %) y 20 óbolos por la primera victoria del día. Se cobran igual en automático y a mano. `node scripts/arena-sim.mjs 150` simula combates por rango y dificultad y resume rondas, victorias y óbolos.
+
 ## Publicación
 
 `node scripts/build-static.mjs` copia `docs/` en `dist/` y quita las páginas de desarrollo (diagnóstico, laboratorio de sobres, galerías de lotes y herramientas de prueba). Falla si una página pública enlaza alguna de ellas.

@@ -4,9 +4,9 @@ import { CARDS } from "../docs/catalog.js";
 import { createGame, getCard, inspectFusionVariants, loadGame, serializeGame } from "../docs/engine.js";
 import { CARD_ORDERS, DEFAULT_CARD_ORDER, recentCards, sortCardEntries } from "../docs/card-order.js";
 import { COMBAT_STATS, PROFILE_VERSION, getCreatureProfiles } from "../docs/creature-profiles.js";
-import { ARENA_RANKS, ranking } from "../docs/arena-config.js";
+import { ARENA_RANKS, ARENA_RULES, ranking } from "../docs/arena-config.js";
 import { arenaProgress } from "../docs/arena-records.js";
-import { advanceArena, arenaEnemy, arenaOffers, beginArena, recoverArena, rewardQuote, withdrawArena } from "../docs/arena.js";
+import { advanceArena, arenaEnemy, arenaOffers, beginArena, localDay, recoverArena, rewardQuote, victoryBonuses, withdrawArena } from "../docs/arena.js";
 import { budgetUsed } from "../docs/combat/engine.js";
 import { prepareCombatant } from "../docs/combat/skills.js";
 import { grantSealedPacks, quotePackOpening, revealPackCards, startPackOpening } from "../docs/pack-transactions.js";
@@ -17,7 +17,7 @@ const reload = s => loadGame(serializeGame(s));
 const success = result => { assert.ok(result.ok,result.error); return result; };
 const starter = ["lobo","mamut",null,null,"alquimista",null];
 const championTeam = ["mamut","triceratops","anquilosaurio","fenix","medica","dragon"];
-const challengeTeam = ["dragon","atenea","quetzalcoatl","grifo","pulpo","mamut"];
+const challengeTeam = ["alquimista","quetzalcoatl","mamut","anubis","dragon","buho"];
 function gameAt(points = 0) {
   return reload({ ...createGame(), arena:{ ...arenaProgress({}),points,peak:points },
     inventory:Object.fromEntries(CARDS.map(card=>[card.id,3])) });
@@ -147,7 +147,11 @@ test("La partida de Arena reconstruye rondas y liquida ascenso una sola vez", ()
   assert.equal(won.receipt.outcome,"win");
   assert.equal(ranking(won.state.arena.points),1);
   assert.deepEqual(won.receipt.ranks,[1]);
-  assert.equal(won.state.coins-game.coins,44);
+  assert.equal(won.state.coins-game.coins,won.receipt.coins);
+  assert.equal(won.receipt.coins,won.receipt.baseCoins+won.receipt.bonuses.reduce((sum,line)=>sum+line.amount,0)+ARENA_RANKS[1][3]);
+  assert.ok(won.receipt.bonuses.some(line=>line.id==="daily"));
+  assert.equal(won.state.arena.lastWinDay,localDay());
+  assert.equal(reload(won.state).arena.lastWinDay,localDay());
   assert.deepEqual(won.state.discovered,game.discovered);
   assert.deepEqual(won.state.inventory,game.inventory);
   assert.ok(!advanceArena(reload(won.state),began.active.id,2,[],true).ok);
@@ -178,4 +182,29 @@ test("Los campeones y desafíos entregan un sobre inicial y abandonar cuenta com
   assert.equal(closed.state.arena.losses,1);
   assert.equal(closed.state.coins,base.coins);
   assert.ok(!withdrawArena(closed.state,entry.active.id).ok);
+});
+
+test("Los bonos de victoria premian rapidez, cero bajas, racha y la primera victoria del día", () => {
+  const none = victoryBonuses({ coins:20,rounds:9,flawless:false,streak:1,firstToday:false });
+  assert.equal(none.total,0);
+  const best = victoryBonuses({ coins:20,rounds:4,flawless:true,streak:3,firstToday:true });
+  assert.deepEqual(best.lines.map(line=>line.id),["quick","flawless","streak","daily"]);
+  assert.equal(best.total,10+5+4+20);
+  assert.equal(victoryBonuses({ coins:20,rounds:6,flawless:false,streak:20,firstToday:false }).total,5+10);
+});
+
+test("Los combates de Arena son cortos y desempatan por vida restante", () => {
+  assert.ok(ARENA_RULES.maxRounds<=12 && ARENA_RULES.tiebreak==="health");
+  let rounds = 0, fights = 0;
+  for (const team of [championTeam,challengeTeam,["lobo","mamut","oso","medica","alquimista","fenix"]]) {
+    for (const offer of arenaOffers(gameAt(300)).board) {
+      const began = beginArena(gameAt(300),offer.id,copies(team));
+      if (!began.ok) continue;
+      const done = success(advanceArena(began.state,began.active.id,1,[],true));
+      assert.notEqual(done.receipt.outcome,"draw");
+      rounds += done.receipt.rounds;
+      fights += 1;
+    }
+  }
+  assert.ok(fights>=6 && rounds/fights<=8,`promedio ${rounds/fights}`);
 });

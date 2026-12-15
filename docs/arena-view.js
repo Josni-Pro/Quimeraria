@@ -51,6 +51,7 @@ function offersSection(offers,portrait) {
         <li>${escape(profile.name)} · ${escape(COMBAT_ROLES[profile.role].name)} · G${profile.generation}
         ${act("arena-foe","Ficha",profile.cardId)}</li>`).join("")}</ul></details>
       <p class="arena-contract-award">+${quote.gain} / −${quote.loss} rango · ${quote.coins} óbolos${prize}</p>
+      <p class="arena-contract-bonus">Bonos: victoria rápida, sin bajas y racha</p>
       ${act("arena-pick","Preparar escuadra",offer.id,offer.kind==="ranked" ? "gold" : "")}`}
     </article>`;
   }).join("");
@@ -116,6 +117,8 @@ export function arenaReceipt(result,model) {
   return `<section class="arena-award ${model.quality === "minimal" || model.instant ? "" : "arena-celebrate"}" aria-label="Recompensa de arena">
     <div><small>Clasificación</small><strong>${difference(result.delta)} pts · ${ARENA_RANKS[ranking(result.points)][0]}</strong></div>
     <div><small>Recompensa</small><strong>${result.coins} óbolos</strong></div>
+    ${result.bonuses?.length ? `<ul class="arena-bonuses">${result.baseCoins ? `<li><span>Victoria</span><b>+${result.baseCoins}</b></li>` : ""}${result.bonuses.map(line=>
+      `<li class="arena-bonus arena-bonus--${escape(line.id)}"><span>${escape(line.label)}</span><b>+${line.amount}</b></li>`).join("")}</ul>` : ""}
     ${result.ranks.map(id=>`<div class="arena-promotion" style="--crest:${ARENA_RANKS[id][2]}">${symbol(rankGlyphs[id],id)}
       <strong>Ascenso a ${ARENA_RANKS[id][0]}</strong></div>`).join("")}
     ${result.champion ? "<div><strong>Primer triunfo contra el campeón</strong></div>" : ""}
