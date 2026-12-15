@@ -220,6 +220,19 @@ function statList(card, { compare = null } = {}) {
   }).join("")}<div class="stat stat--power"><span class="stat-icon" aria-hidden="true">◆</span><span class="stat-name">Poder total</span><strong>${powerOf(card)}</strong>${parentStats.length ? `<small class="stat-gain">+${powerOf(card) - Math.max(...compare.map(powerOf))}</small>` : ""}</div></div>`;
 }
 
+// Resumen de lo que una quimera mejora respecto al mejor de sus progenitores.
+function gainsSummary(card) {
+  const stats = combatStats(card);
+  const parents = (card.parents ?? []).map(id => getCard(id, state)).filter(isFunctional);
+  if (!stats || card.category !== "fusion" || !parents.length) return "";
+  const best = Math.max(...parents.map(powerOf));
+  const gains = Object.entries(stats).map(([id, value]) => [id, value - Math.max(...parents.map(parent => combatStats(parent)[id]))])
+    .filter(([, delta]) => delta > 0).sort((a, b) => b[1] - a[1]);
+  return `<div class="reveal-gains"><span class="reveal-gains-power"><i aria-hidden="true">◆</i> Poder ${powerOf(card)} <b>+${powerOf(card) - best}</b></span>
+    ${gains.map(([id, delta]) => `<span>${COMBAT_STATS[id]} <b>+${delta}</b></span>`).join("")}
+    <small>Comparado con el mejor de sus progenitores</small></div>`;
+}
+
 function ability(card, showDescription = false) {
   const skill = ABILITIES[card.ability];
   if (!skill) return "";
@@ -242,6 +255,7 @@ function cardFace(card, options = {}) {
     <span class="card-art" data-sigil="${sigils[card.category]}" aria-hidden="true"${portrait.deferred ? ` data-deferred-portrait="${escape(card.id)}"` : ""}>${conditionArt(photo(portrait, "", slot || eager ? "eager" : "lazy"), condition?.record)}</span>
     ${note ? `<span class="card-condition">${escape(note)}</span>` : ""}
     ${badge(card, "card-badge")}
+    ${combatStats(card) ? `<span class="card-power" title="Poder total"><i aria-hidden="true">◆</i>${powerOf(card)}</span>` : ""}
     ${count || picked ? `<span class="card-count ${picked ? "card-pick" : ""}">${picked ? "✓" + (picked > 1 ? picked : "") : "×" + count}</span>` : ""}
     <span class="card-name">${escape(card.name)}</span>
     <span class="card-kind">${CATEGORIES[card.category].singular}${card.generation ? " · G" + card.generation : ""}${finish ? " · " + finish : ""}${card.category === "aberration" ? " · " + (FAILURE_FAMILIES[card.family] ?? FAILURE_FAMILIES.historical) : ""}</span>
@@ -879,7 +893,7 @@ async function revealPending() {
     return {
       title: card.name,
       summary: failed ? card.description : pending.kind === "essence" ? "Los linajes recuperados formaron una carta nueva." : card.description,
-      html: cardFace(card, { compact: true, eager: true }),
+      html: cardFace(card, { compact: true, eager: true }) + (failed ? "" : gainsSummary(card)),
       rarity: card.rarity,
       category: card.category,
       traits: card.traits,

@@ -169,7 +169,7 @@ function vocationalOptions(jobCard, bodyCard, job, body) {
     variant(flyingRescue ? "air-rescue" : beastkin ? "field-kin" : "trade-specialist",
       beastkin ? "kin" : "anthropomorphic", "uncommon", flyingRescue ? "winged-medic" : beastkin ? "kin" : "humanoid",
       `${title} ${where}`,
-      `${flyingRescue ? `${feminine(jobCard) ? "Esta descendiente" : "Este descendiente"} de ${bodyCard.name} ${aid}` : `${feminine(jobCard) ? "Esta descendiente" : "Este descendiente"} de ${bodyCard.name} camina erguido y ${aid}`}. ${lineageMark(feature)}${note ? " " + note : ""}`,
+      `${flyingRescue ? `${feminine(jobCard) ? "Esta descendiente" : "Este descendiente"} de ${bodyCard.name} ${aid}` : `${feminine(jobCard) ? "Esta descendiente" : "Este descendiente"} de ${bodyCard.name} camina ${feminine(jobCard) ? "erguida" : "erguido"} y ${aid}`}. ${lineageMark(feature)}${note ? " " + note : ""}`,
       { anatomy: "humanoid", intelligence: "sapient", profession: vocation, role,
         features: [feature, "manos articuladas"], tools, utility: flyingRescue ? ["heal","transport","survival"] : utility,
         tags: ["profession", "manipulator", ...(flyingRescue ? ["winged"] : [])] },
