@@ -1,6 +1,8 @@
 // Simula combates de la Arena con equipos variados y resume duración,
-// resultados y óbolos. Uso: node scripts/arena-sim.mjs [combates]
+// resultados y óbolos. Compara una escuadra que no usa mandos con una que los
+// usa con el estratega automático. Uso: node scripts/arena-sim.mjs [combates]
 import { advanceArena, arenaOffers, beginArena } from "../docs/arena.js";
+import { AUTO_COMMANDER, planBot } from "../docs/combat/bots.js";
 import { arenaProgress } from "../docs/arena-records.js";
 import { CARDS } from "../docs/catalog.js";
 import { createGame, fuseCards, loadGame, serializeGame } from "../docs/engine.js";
@@ -58,8 +60,17 @@ for (let i = 0; i < fights; i++) {
       let started = beginArena(base, offer.id, slots);
       if (!started.ok) { slots = team(base, fused, random, 0); started = beginArena(base, offer.id, slots); }
       if (!started.ok) continue;
-      const done = advanceArena(started.state, started.active.id, 1, [], true);
-      if (done.receipt) add(`${points} pts · ${offer.difficulty}`, done.receipt);
+      for (const mode of ["sin mandos", "estratega"]) {
+        let game = started.state, battle = started.battle, done = null;
+        while (!done?.receipt) {
+          const orders = mode === "estratega" ? planBot(battle, AUTO_COMMANDER, "player").commands.player.orders : [];
+          done = advanceArena(game, started.active.id, battle.round, orders);
+          if (!done.ok) throw new Error(done.error);
+          game = done.state;
+          battle = done.battle;
+        }
+        add(`${points} pts · ${offer.difficulty} · ${mode}`, done.receipt);
+      }
     }
   }
 }
@@ -68,5 +79,5 @@ const pct = (a, b) => `${Math.round(a / b * 100)} %`;
 for (const [key, entry] of Object.entries(stats)) {
   const sorted = [...entry.rounds].sort((a, b) => a - b);
   const avg = sorted.reduce((sum, value) => sum + value, 0) / sorted.length;
-  console.log(`${key.padEnd(18)} n=${String(entry.n).padStart(4)}  rondas ${avg.toFixed(1).padStart(4)} (p90 ${sorted[Math.floor(sorted.length * .9)]})  victorias ${pct(entry.win, entry.n).padStart(5)}  empates ${pct(entry.draw, entry.n).padStart(4)}  óbolos/combate ${((entry.coins - entry.daily) / entry.n).toFixed(1)} (bonos ${(entry.bonus / entry.n).toFixed(1)})`);
+  console.log(`${key.padEnd(32)} n=${String(entry.n).padStart(4)}  rondas ${avg.toFixed(1).padStart(4)} (p90 ${sorted[Math.floor(sorted.length * .9)]})  victorias ${pct(entry.win, entry.n).padStart(5)}  empates ${pct(entry.draw, entry.n).padStart(4)}  óbolos/combate ${((entry.coins - entry.daily) / entry.n).toFixed(1)} (bonos ${(entry.bonus / entry.n).toFixed(1)})`);
 }

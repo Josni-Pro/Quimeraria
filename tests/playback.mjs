@@ -36,15 +36,18 @@ test("La preparación se solapa y los impactos, intercambios y efectos de ronda 
 test("La resolución instantánea usa las políticas automáticas y respeta la orden ya emitida", () => {
   const result = startCombat(team("lobo","mamut","pulpo",null,"medica"), team("dragon","thor",null,"fenix"),{ seed:1977 });
   assert.ok(result.ok);
-  const queued = issueOrder(result.state,"player",{ type:"move",actor:"player:0",slot:1 });
+  const queued = issueOrder(result.state,"player",{ type:"wall" });
   assert.ok(queued.ok);
   for (const difficulty of ["beginner","normal","hard"]) {
     let manual = queued.state;
     while (!manual.result) manual = advanceCombat(manual,difficulty);
     const fast = finishCombat(queued.state,difficulty);
     assert.deepEqual(fast,manual);
-    assert.ok(fast.history.some(event => event.type === "order" && event.side === "player" && event.slot === 1));
-    assert.equal(fast.history.filter(event => event.type === "order" && event.side === "player").length,1);
+    assert.ok(fast.history.some(event => event.type === "tactic" && event.side === "player" && event.tactic === "wall"));
+    assert.equal(fast.history.filter(event => event.type === "tactic" && event.side === "player").length,1);
+    // Con estratega, los mandos restantes también se gastan.
+    const commanded = finishCombat(queued.state,difficulty,"hard");
+    assert.ok(commanded.commands.player.used.length >= 1);
   }
 });
 
@@ -56,4 +59,21 @@ test("La presión deja intactas las primeras siete rondas y se limita para ambos
   assert.equal(maximum.damage,1.44);
   assert.ok(Math.abs(maximum.recovery-.67) < 1e-10);
   assert.deepEqual(duelPressure(17,TRAINING_RULES),maximum);
+});
+
+test("Cada mando forma su propio momento y sus curas y escudos aterrizan con él", () => {
+  const tactic = { type:"tactic",side:"player",tactic:"wall",target:null };
+  const shields = [{ type:"shield",tactic:true,target:"a",unit:{ shield:20 } },{ type:"shield",tactic:true,target:"b",unit:{ shield:18 } }];
+  const strike = { type:"action",actor:"a",skill:"strike",special:true,unleashed:true,targets:["c"] };
+  const hit = { type:"damage",target:"c",unit:{ hp:40 } };
+  const events = [tactic,...shields,strike,hit];
+  const clips = playbackPlan(events,"full");
+  assert.equal(clips.length,2);
+  assert.equal(clips[0].kind,"tactic");
+  assert.deepEqual(clips[0].changes,shields);
+  assert.equal(clips[1].kind,"unleash");
+  assert.ok(clips[1].end-clips[1].start > 600);
+  const replayed = [];
+  clips.forEach(clip => applyPlaybackClip(clip,changes => replayed.push(...changes)));
+  assert.deepEqual(replayed,events);
 });

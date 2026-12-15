@@ -9,17 +9,18 @@ import { ARENA_RULES } from "./arena-config.js";
 import { arenaLobby, arenaReceipt } from "./arena-view.js";
 import { prepareCombatant } from "./combat/skills.js";
 import { getPortrait } from "./illustrations.js";
-import { advanceCombat, DIFFICULTIES, finishCombat } from "./combat/bots.js";
-import { ORDERS, SLOTS, TRAINING_RULES } from "./combat/config.js";
+import { advanceCombat, AUTO_COMMANDER, DIFFICULTIES, finishCombat, planBot } from "./combat/bots.js";
+import { SLOTS, TACTICS, tacticCharges, TRAINING_RULES } from "./combat/config.js";
 import { budgetUsed, clearOrders, issueOrder, startCombat, validateFormation } from "./combat/engine.js";
 import { EFFECTS } from "./combat/effects.js";
 import { availableCopies, opponentPortraitCard, opponentPortraitState, readTrainingGame, SCOUTS, trainingOpponent, trainingRoster } from "./combat/roster.js";
 import { SKILLS } from "./combat/skills.js";
+import { renameSquad, saveSquad, SQUAD_COUNT, squadPlacement } from "./saved-lists.js";
 import { playEvents } from "./training-animation.js";
 import { createBattleAudio } from "./training-audio.js";
 import { AUTOMATIC_GAP } from "./training-playback.js";
-import { arenaSide, battleShell, builderFormation, builderShell, detailMarkup, escape, logLines, orderPanel,
-  resultView, rosterEntry, unitPanel, updateBudget } from "./training-view.js";
+import { arenaSide, battleShell, builderFormation, builderShell, detailMarkup, escape, logLines, squadBar,
+  resultView, rosterEntry, tacticNote, tacticPanel, tacticPips, unitPanel, updateBudget } from "./training-view.js";
 
 const root = document.querySelector("#training");
 const dialog = document.querySelector("#camp-detail");
@@ -29,23 +30,28 @@ const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 const pageSize = 14;
 const arenaMode = document.body.dataset.mode === "arena";
 const squadKey = "quimeraria:arena:formacion:v1";
+const activeSquadKey = "quimeraria:arena:escuadron:v1";
 const rosterKey = "quimeraria:filtros-escuadra:v1";
 function savedRosterFilters() {
   try { return JSON.parse(sessionStorage.getItem(rosterKey)) ?? {}; }
   catch { return {}; }
 }
 const ordering = readCardOrder();
+function savedSquadIndex() {
+  try { const value = Number(localStorage.getItem(activeSquadKey)); return Number.isInteger(value) && value >= 0 && value < SQUAD_COUNT ? value : 0; }
+  catch { return 0; }
+}
 const text = value => value.toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
 let settings;
 try { settings = JSON.parse(localStorage.getItem(preferenceKey)); } catch { /* Usa los valores de sesión. */ }
 const ui = {
   filters: { search: "", generation: "", role: "", cost: "", affinity: "", family: "", available: "", ...savedRosterFilters(), sort: ordering.by, direction: ordering.direction },
   filtersOpen: false, seedOpen: false, page: 0, seed: 1977, scout: "watch", difficulty: "normal",
-  slots: Array(TRAINING_RULES.slots).fill(null), selected: 2, speed: [1,2,4].includes(settings?.speed) ? settings.speed : 1,
+  slots: Array(TRAINING_RULES.slots).fill(null), selected: null, moving: null, squad: savedSquadIndex(), speed: [1,2,4].includes(settings?.speed) ? settings.speed : 1,
   quality: ["full","reduced","minimal"].includes(settings?.quality) ? settings.quality : "reduced",
   volume: Number.isFinite(settings?.volume) ? Math.max(0,Math.min(100,settings.volume)) : 28,
-  muted: settings?.muted !== false, auto: false, instant: false, elapsed: 0, armed: null, actor: null, detailId: null,
-  target: null, busy: false, affinities: []
+  muted: settings?.muted !== false, auto: false, instant: false, elapsed: 0, armed: null, detailId: null,
+  busy: false, affinities: []
 };
 let screen = arenaMode ? "lobby" : "builder";
 let activeArenaId;
@@ -124,7 +130,8 @@ function filteredRoster() {
       (!filters.cost || unit.cost === Number(filters.cost)) &&
       (!filters.affinity || unit.affinities.includes(filters.affinity)) &&
       (!filters.family || [unit.basic, unit.main, unit.special].some(key => SKILLS[key].intent === filters.family)) &&
-      (filters.available === "free" ? freeCopies(entry) > 0 : filters.available !== "deployed" || ui.slots.some(copy=>copy?.profile.cardId===entry.card.id));
+      (filters.available === "free" ? freeCopies(entry) > 0 : filters.available === "favorites" ? Boolean(game.favorites?.includes(entry.card.id))
+        : filters.available !== "deployed" || ui.slots.some(copy=>copy?.profile.cardId===entry.card.id));
   }).map(entry => ({ ...entry,available:freeCopies(entry) }));
   return sortCardEntries(visible,{ by:filters.sort,direction:filters.direction },recentCards(game));
 }
@@ -136,7 +143,7 @@ function showRoster() {
   ui.page = Math.min(ui.page, pages - 1);
   const visible = available.slice(ui.page * pageSize, (ui.page + 1) * pageSize);
   const list = root.querySelector("#camp-roster");
-  list.innerHTML = visible.map(entry => rosterEntry(entry, freeCopies(entry), portrait(entry.card.id, "player", true),arenaMode)).join("")
+  list.innerHTML = visible.map(entry => rosterEntry(entry, freeCopies(entry), portrait(entry.card.id, "player", true),arenaMode,Boolean(game.favorites?.includes(entry.card.id)))).join("")
     || '<p class="tactic">No hay criaturas que coincidan con estos filtros.</p>';
   root.querySelector("#camp-roster-count").textContent = `${available.length} ${available.length === 1 ? "variante disponible" : "variantes disponibles"}`;
   root.querySelector("#camp-pages").innerHTML = pages > 1 ?
@@ -157,11 +164,18 @@ function showRoster() {
 function showFormation() {
   const used = budgetUsed(ui.slots);
   const view = root.querySelector("#camp-formation");
-  view.innerHTML = builderFormation(ui.slots, ui.selected, portrait,arenaMode);
+  view.innerHTML = builderFormation(ui.slots, ui.selected, portrait,arenaMode,ui.moving);
   const offer = ui.encounter;
   const maximum = offer?.kind === "challenge" ? offer.budget : TRAINING_RULES.budget;
   updateBudget(root.querySelector("#camp-budget"),ui.slots,maximum);
-  root.querySelector("#camp-remove").disabled = !ui.slots[ui.selected];
+  const chosen = ui.selected !== null ? ui.slots[ui.selected] : null;
+  root.querySelector("#camp-remove").disabled = !chosen || ui.moving !== null;
+  root.querySelector("#camp-slot-details").disabled = !chosen;
+  const moveButton = root.querySelector("#camp-move");
+  moveButton.disabled = !chosen && ui.moving === null;
+  moveButton.textContent = ui.moving !== null ? "Cancelar movimiento" : "Mover";
+  moveButton.setAttribute("aria-pressed", String(ui.moving !== null));
+  showSquads();
   const copies = availableCopies(roster);
   const validation = offer ? validateArenaTeam(ui.slots,offer,copies) : validateFormation(ui.slots,TRAINING_RULES,copies);
   root.querySelector("#camp-start").disabled = !validation.ok;
@@ -173,14 +187,18 @@ function showFormation() {
     `${SCOUTS[ui.scout].description} ${enemyBudget} pts para este ensayo.`;
   root.querySelector("#camp-rival").innerHTML = opponent.filter(Boolean).map(({ profile }) =>
     `<img src="${escape(portrait(profile.cardId, "enemy"))}" alt="${escape(profile.name)}" title="${escape(profile.name)}" loading="lazy">`).join("");
-  const instruction = ui.slots[ui.selected] ? "Toca otra plaza para intercambiar." : "Elige una criatura para la plaza marcada.";
+  const moving = ui.moving !== null ? ui.slots[ui.moving] : null;
+  const instruction = moving ? `Toca la plaza a la que quieres llevar a ${moving.profile.name}. Si está ocupada, se intercambian.`
+    : chosen ? `${chosen.profile.name} seleccionada: puedes moverla, ver su ficha o quitarla. Tócala otra vez para soltarla.`
+    : ui.selected !== null ? `Elige una criatura de tu colección para la ${SLOTS[ui.selected].toLocaleLowerCase("es")}.`
+    : "Elige criaturas de tu colección: ocuparán el primer hueco libre. Toca una plaza para escoger dónde va o para moverla.";
   root.querySelector("#camp-formation-hint").textContent = instruction;
   root.querySelector("#camp-feedback").textContent = message || (offer && !validation.ok ? validation.error : "");
 }
 
 function renderBuilder() {
   ui.affinities = [...new Set(roster.flatMap(entry => entry.profile.affinities))].sort();
-  root.innerHTML = builderShell(ui);
+  root.innerHTML = builderShell({ ...ui, squadsEnabled: arenaMode });
   showRoster();
   showFormation();
 }
@@ -192,7 +210,7 @@ function place(id,copyId) {
   const copy = entry.copies.find(candidate=>(!copyId || candidate.copyId===copyId) &&
     !used.has(candidate.copyId) && (!arenaMode || candidate.condition.available));
   if (!copy) return;
-  const destination = ui.slots[ui.selected] ? ui.slots.indexOf(null) : ui.selected;
+  const destination = ui.selected !== null && !ui.slots[ui.selected] ? ui.selected : ui.slots.indexOf(null);
   if (destination < 0) {
     message = "La formación está llena. Retira una criatura para colocar otra.";
     showFormation();
@@ -200,25 +218,73 @@ function place(id,copyId) {
   }
   ui.slots[destination] = copy;
   saveFormation();
-  ui.selected = destination;
+  ui.selected = null;
+  ui.moving = null;
   message = "";
   showFormation();
   showRoster();
 }
 
+// Tocar una plaza la selecciona; tocarla otra vez la suelta. Mover es una acción explícita.
 function selectSlot(index) {
-  if (index === ui.selected && ui.slots[index]) {
-    const entry = ui.slots[index];
-    showDetails(entry.profile,"player",entry);
-    return;
-  }
-  if (ui.slots[ui.selected] && index !== ui.selected) {
-    [ui.slots[index], ui.slots[ui.selected]] = [ui.slots[ui.selected], ui.slots[index]];
-    saveFormation();
-  }
-  ui.selected = index;
+  if (ui.moving !== null) {
+    if (index !== ui.moving) {
+      [ui.slots[index], ui.slots[ui.moving]] = [ui.slots[ui.moving], ui.slots[index]];
+      saveFormation();
+      ui.selected = null;
+    } else ui.selected = index;
+    ui.moving = null;
+  } else ui.selected = ui.selected === index ? null : index;
+  message = "";
   showFormation();
   root.querySelector(`[data-slot="${index}"]`)?.focus({ preventScroll: true });
+}
+
+function currentSquadSlots() {
+  return ui.slots.map(entry => entry ? { cardId: entry.profile.cardId, copyId: entry.copyId } : null);
+}
+
+function squadDirty() {
+  const saved = game.squads?.[ui.squad];
+  if (!saved) return false;
+  const current = currentSquadSlots();
+  return saved.slots.some((item, index) => (item?.cardId ?? null) !== (current[index]?.cardId ?? null));
+}
+
+function showSquads() {
+  const bar = root.querySelector("#camp-squads");
+  if (!bar || !game.squads) return;
+  bar.innerHTML = squadBar(game.squads, ui.squad, squadDirty(), id => portrait(id), ui.squadNote);
+  ui.squadNote = "";
+}
+
+function loadSquad(index) {
+  const squad = game.squads?.[index];
+  if (!squad) return;
+  ui.squad = index;
+  try { localStorage.setItem(activeSquadKey,String(index)); } catch { /* Solo para esta sesión. */ }
+  ui.selected = null;
+  ui.moving = null;
+  if (!squad.slots.some(Boolean)) {
+    ui.squadNote = `${squad.name} está vacío: arma tu formación y pulsa «Guardar formación aquí».`;
+    showFormation();
+    return;
+  }
+  const { slots, missing } = squadPlacement(squad, cardId => roster.find(entry => entry.card.id === cardId)?.copies
+    .map(copy => ({ ...copy, available: !arenaMode || copy.condition.available })) ?? []);
+  ui.slots = slots;
+  saveFormation();
+  const names = [...new Set(missing)].map(id => getCard(id,game)?.name ?? id);
+  ui.squadNote = names.length ? `Cargado ${squad.name}. Sin ejemplares libres (heridos, ocupados o fusionados): ${names.join(", ")}.` : `Cargado ${squad.name}.`;
+  showFormation();
+  showRoster();
+}
+
+async function storeSquad(name) {
+  const result = await saveArena(current => name === undefined
+    ? saveSquad(current, ui.squad, currentSquadSlots()) : renameSquad(current, ui.squad, name));
+  ui.squadNote = result.ok ? (name === undefined ? `Formación guardada en ${game.squads[ui.squad].name}.` : "Nombre actualizado.") : result.error;
+  showFormation();
 }
 
 function showDetails(unit,side = "player",copy,withSelection = false) {
@@ -279,9 +345,7 @@ async function begin() {
   ui.instant = false;
   session = new AbortController();
   screen = "battle";
-  ui.actor = battle.units.find(unit => unit.side === "player")?.id;
-  ui.detailId = ui.actor;
-  ui.target = null;
+  ui.detailId = battle.units.find(unit => unit.side === "player")?.id;
   message = "";
   renderBattle();
   window.scrollTo(0,0);
@@ -319,9 +383,7 @@ function acceptArena(active, snapshot) {
   ui.instant = false;
   session = new AbortController();
   screen = "battle";
-  ui.actor = battle.units.find(unit=>unit.side==="player" && unit.hp>0)?.id;
-  ui.detailId = ui.actor;
-  ui.target = null;
+  ui.detailId = battle.units.find(unit=>unit.side==="player" && unit.hp>0)?.id;
   message = "";
   renderBattle();
   window.scrollTo(0,0);
@@ -377,53 +439,61 @@ function renderBattle() {
 }
 
 function updateBattlePanels() {
-  const actor = battle.units.find(unit => unit.id === ui.detailId);
-  root.querySelector("#camp-unit-panel").innerHTML = unitPanel(battle, actor);
-  root.querySelector("#order-points").textContent = `◈ ${battle.commands.player.remaining} / ${battle.rules.commandPoints}`;
-  root.querySelector("#order-list").innerHTML = orderPanel(battle, ui);
-  root.querySelector("#order-note").textContent = message || "Selecciona una criatura para darle una orden.";
+  const shown = battle.units.find(unit => unit.id === ui.detailId);
+  const total = tacticCharges(battle.rules);
+  const mine = battle.commands.player, rival = battle.commands.enemy;
+  root.querySelector("#camp-unit-panel").innerHTML = unitPanel(battle, shown);
+  root.querySelector("#order-points").innerHTML = `<span class="tactic-pips" aria-label="Te quedan ${mine.remaining - mine.orders.length} de ${total} mandos">${tacticPips(mine,total)}</span>
+    <small>Rival: ${rival.remaining} de ${total}</small>`;
+  root.querySelector("#order-list").innerHTML = tacticPanel(battle, ui);
+  root.querySelector("#order-note").textContent = message || tacticNote(battle, ui);
   root.querySelector("#camp-log").innerHTML = logLines(battle.history, battle.units);
   root.querySelector("#arena-round").textContent = battle.round;
   root.querySelector("#duel-pressure").hidden = battle.round < (battle.rules.pressure?.starts ?? Infinity);
-  root.querySelector("#scene").dataset.phase = ui.busy ? "playing" : "planning";
+  const scene = root.querySelector("#scene");
+  scene.dataset.phase = ui.busy ? "playing" : "planning";
+  const armed = TACTICS[ui.armed];
+  if (armed && !ui.busy) scene.dataset.arming = armed.target;
+  else delete scene.dataset.arming;
   root.querySelector('[data-camp="next"]').disabled = ui.busy || ui.auto;
   const automatic = root.querySelector('[data-camp="auto"]');
   automatic.textContent = ui.auto ? "Pausar al acabar la ronda" : "Automático";
   automatic.setAttribute("aria-pressed", String(ui.auto));
+  const queued = mine.orders[0];
   for (const element of root.querySelectorAll("[data-unit]")) {
-    element.classList.toggle("is-selected", element.dataset.unit === ui.actor);
-    element.classList.toggle("is-focused", element.dataset.unit === ui.target);
+    const marked = queued?.target === element.dataset.unit;
+    element.classList.toggle("is-selected", element.dataset.unit === ui.detailId);
+    element.classList.toggle("is-focused", marked && queued.type === "focus");
+    element.classList.toggle("is-commanded", marked && queued.type !== "focus");
   }
 }
 
-function order(type, additions = {}) {
-  const result = issueOrder(battle, "player", { type, actor: type === "focus" ? undefined : ui.actor, ...additions });
+function order(type, target) {
+  const result = issueOrder(battle, "player", { type, ...(target ? { target } : {}) });
   if (result.ok) {
     battle = result.state;
-    message = `${ORDERS[type].name} preparada para esta ronda.`;
+    message = "";
     ui.armed = null;
   } else message = result.error;
   updateBattlePanels();
 }
 
 function arm(key) {
-  if (key === "defend") { order(key); return; }
-  if (key === "focus" && ui.target) { order(key, { target: ui.target }); return; }
-  if (key === "special") {
-    const actor = battle.units.find(unit => unit.id === ui.actor);
-    const skill = SKILLS[actor.special];
-    if (["self","melee","reach","area"].includes(skill.target)) {
-      order(key, { ...(skill.target !== "self" && ui.target ? { target: ui.target } : {}) });
-      return;
-    }
-  }
-  if (ui.armed === key) {
+  const tactic = TACTICS[key];
+  if (!tactic) return;
+  if (battle.commands.player.orders.some(entry => entry.type === key)) {
+    battle = clearOrders(battle);
+    ui.armed = null;
+    message = "Mando cancelado.";
+  } else if (tactic.target === "none") {
+    order(key);
+    return;
+  } else if (ui.armed === key) {
     ui.armed = null;
     message = "Selección cancelada.";
   } else {
     ui.armed = key;
-    message = key === "focus" ? "Toca el retrato del rival que quieres marcar." :
-      key === "move" ? "Toca la plaza aliada de destino." : "Toca al aliado que recibirá la orden.";
+    message = "";
   }
   updateBattlePanels();
 }
@@ -431,21 +501,14 @@ function arm(key) {
 function chooseUnit(id) {
   const unit = battle.units.find(value => value.id === id);
   if (!unit) return;
+  const armed = TACTICS[ui.armed];
+  if (armed && !ui.busy && unit.hp > 0) {
+    const wanted = armed.target === "enemy" ? "enemy" : "player";
+    if (unit.side === wanted) { order(ui.armed, id); return; }
+    message = armed.target === "enemy" ? `${armed.name} se usa sobre un rival.` : `${armed.name} se usa sobre una criatura aliada.`;
+  }
   ui.detailId = id;
-  if (ui.busy || unit.hp <= 0) {
-    updateBattlePanels();
-    return;
-  }
-  if (ui.armed === "move" && unit.side === "player") order("move", { slot: unit.slot });
-  else if ((ui.armed === "protect" || ui.armed === "special") && unit.side === "player") order(ui.armed, { target: id });
-  else if (ui.armed === "focus" && unit.side === "enemy") {
-    ui.target = id;
-    order("focus", { target: id });
-  } else {
-    if (unit.side === "player") ui.actor = id;
-    else ui.target = id;
-    updateBattlePanels();
-  }
+  updateBattlePanels();
 }
 
 function updatePortrait(unit) {
@@ -496,7 +559,9 @@ async function nextRound() {
   const since = performance.now();
   ui.busy = true;
   ui.armed = null;
-  message = "Resolviendo la ronda.";
+  // En automático, el estratega decide el mando si no preparaste ninguno.
+  if (ui.auto && !battle.commands.player.orders.length) battle = planBot(battle, AUTO_COMMANDER, "player");
+  message = "";
   updateBattlePanels();
   const next = arenaMode ? await arenaRound(false) : advanceCombat(battle,ui.difficulty);
   if (session !== token || token.signal.aborted) return;
@@ -512,10 +577,6 @@ async function nextRound() {
   message = "";
   if (battle.result) { showResult(); return; }
   if (ui.instant) { resolveInstantly(); return; }
-  if (!battle.units.some(unit => unit.id === ui.actor && unit.hp > 0)) {
-    ui.actor = battle.units.find(unit => unit.side === "player" && unit.hp > 0)?.id;
-  }
-  if (!battle.units.some(unit => unit.id === ui.target && unit.hp > 0)) ui.target = null;
   updateBattlePanels();
   if (ui.auto) autoTimer = setTimeout(nextRound, AUTOMATIC_GAP / ui.speed);
 }
@@ -535,7 +596,7 @@ async function resolveInstantly() {
   const token = session;
   ui.busy = true;
   updateBattlePanels();
-  const next = arenaMode ? await arenaRound(true) : finishCombat(battle,ui.difficulty);
+  const next = arenaMode ? await arenaRound(true) : finishCombat(battle,ui.difficulty,AUTO_COMMANDER);
   if (session !== token || token.signal.aborted) return;
   if (!next) { ui.busy = false; ui.instant = false; updateBattlePanels(); return; }
   battle = next;
@@ -569,10 +630,7 @@ root.addEventListener("click", event => {
   }
   if (el.dataset.slot !== undefined) { selectSlot(Number(el.dataset.slot)); return; }
   if (el.dataset.unit) { chooseUnit(el.dataset.unit); return; }
-  if (el.dataset.battleSlot !== undefined) {
-    if (!ui.busy && ui.armed === "move" && el.dataset.side === "player") order("move", { slot: Number(el.dataset.battleSlot) });
-    return;
-  }
+  if (el.dataset.battleSlot !== undefined) return;
   switch (el.dataset.camp) {
     case "arena-lobby": renderLobby(); break;
     case "arena-edit": {
@@ -610,12 +668,32 @@ root.addEventListener("click", event => {
       }
       break;
     case "remove":
+      if (ui.selected === null) break;
       ui.slots[ui.selected] = null;
+      ui.selected = null;
       saveFormation();
       message = "";
       showFormation();
       showRoster();
       break;
+    case "move-slot":
+      if (ui.moving !== null) { ui.selected = ui.moving; ui.moving = null; }
+      else if (ui.selected !== null && ui.slots[ui.selected]) ui.moving = ui.selected;
+      message = "";
+      showFormation();
+      break;
+    case "slot-details": {
+      const entry = ui.selected !== null ? ui.slots[ui.selected] : null;
+      if (entry) showDetails(entry.profile,"player",entry);
+      break;
+    }
+    case "squad-load": loadSquad(Number(el.dataset.squad)); break;
+    case "squad-save": storeSquad(); break;
+    case "squad-rename": {
+      const name = prompt("Nombre del escuadrón (máximo 24 letras)", game.squads[ui.squad].name);
+      if (name !== null) storeSquad(name);
+      break;
+    }
     case "previous-page":
     case "next-page":
       ui.page += el.dataset.camp === "previous-page" ? -1 : 1;
@@ -657,8 +735,8 @@ root.addEventListener("click", event => {
       el.textContent = ui.muted ? "Activar sonido" : "Silenciar";
       savePreferences();
       break;
-    case "order":
-      if (!ui.busy) arm(el.dataset.order);
+    case "tactic":
+      if (!ui.busy) arm(el.dataset.tactic);
       break;
     case "clear":
       battle = clearOrders(battle);
@@ -687,6 +765,19 @@ function updateFilter(event) {
     showRoster();
   }
 }
+
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || dialog.open || instantDialog.open) return;
+  if (screen === "builder" && (ui.moving !== null || ui.selected !== null)) {
+    ui.moving = null;
+    ui.selected = null;
+    showFormation();
+  } else if (screen === "battle" && ui.armed) {
+    ui.armed = null;
+    message = "Selección cancelada.";
+    updateBattlePanels();
+  }
+});
 
 root.addEventListener("input", event => {
   if (event.target.id === "camp-search") updateFilter(event);

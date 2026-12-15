@@ -1,12 +1,11 @@
-import { alive, fraction, ORDERS, random, TRAINING_RULES } from "./config.js";
-import { applyEffect, applyStatus, emit, hasHarmful, initializePassive, moveUnit, snapshot, stat, upkeep } from "./effects.js";
+import { alive, fraction, random, TACTIC_POWER, TACTICS, tacticCharges, tacticsPerRound, TRAINING_RULES } from "./config.js";
+import { applyEffect, EFFECTS, emit, hasHarmful, initializePassive, snapshot, stat, upkeep } from "./effects.js";
 import { SKILLS } from "./skills.js";
 import { availableTargets, targetsFor } from "./targeting.js";
 
 const sides = ["player", "enemy"];
 const failure = message => ({ ok: false, error: message });
-const commands = rules => Object.fromEntries(sides.map(side => [side, { remaining: rules.commandPoints, orders: [] }]));
-const validSlot = (slot, rules) => Number.isInteger(slot) && slot >= 0 && slot < rules.slots;
+const commands = rules => Object.fromEntries(sides.map(side => [side, { remaining: tacticCharges(rules), orders: [], used: [] }]));
 export const budgetUsed = slots => slots.reduce((total, entry) => total + (entry?.profile.cost ?? 0), 0);
 
 export function validateFormation(slots, rules = TRAINING_RULES, available = null) {
@@ -61,59 +60,85 @@ function usable(state, unit, key, target = null) {
   return true;
 }
 
+// Un mando se reserva para la ronda y solo se gasta al ejecutarse.
 export function issueOrder(state, side, order) {
   if (state.phase !== "orders" || !sides.includes(side)) return failure("Espera a la próxima ronda.");
-  const rule = ORDERS[order.type];
+  const tactic = TACTICS[order?.type];
   const command = state.commands[side];
-  if (!rule || command.remaining < rule.cost) return failure("No quedan puntos de mando.");
-  const actor = state.units.find(unit => unit.id === order.actor && unit.side === side && alive(unit));
+  if (!tactic) return failure("Ese mando no existe.");
+  if (command.orders.length >= tacticsPerRound(state.rules)) return failure("Ya preparaste un mando para esta ronda.");
+  if (command.remaining - command.orders.length <= 0) return failure("No te quedan mandos en este combate.");
   const target = state.units.find(unit => unit.id === order.target && alive(unit));
-  if (order.type === "focus") {
-    if (!target || target.side === side) return failure("Selecciona un rival en pie.");
-    if (command.orders.some(queued => queued.type === "focus")) return failure("Ya hay un blanco marcado.");
-  } else {
-    if (!actor) return failure("Selecciona una criatura aliada en pie.");
-    if (actor.effects.stun) return failure("La criatura está aturdida.");
-    if (command.orders.some(queued => queued.actor === actor.id)) return failure("Esa criatura ya tiene una orden.");
-    if (order.type === "protect") {
-      if (!target || actor.id === target.id || target.side !== side ||
-          ![actor.main, actor.special].some(key => SKILLS[key].intent === "guard" && canUse(state, actor, key) && usable(state, actor, key, target.id))) {
-        return failure("La criatura necesita una protección disponible y un aliado compatible.");
-      }
-    }
-    if (order.type === "special" && (!canUse(state, actor, actor.special) || !usable(state, actor, actor.special, order.target))) {
-      return failure("La habilidad especial está en recarga o requiere otro objetivo.");
-    }
-    if (order.type === "move") {
-      const occupant = state.units.find(unit => alive(unit) && unit.side === side && unit.slot === order.slot);
-      if (command.orders.some(queued => queued.type === "move")) return failure("Solo se permite un cambio por ronda.");
-      if (!validSlot(order.slot, state.rules) || order.slot === actor.slot || actor.effects.root || occupant?.effects.root) {
-        return failure("La posición elegida o sus apoyos impiden el cambio.");
-      }
-    }
+  if (tactic.target === "enemy" && (!target || target.side === side)) return failure("Elige un rival en pie.");
+  if (tactic.target === "ally" && (!target || target.side !== side)) return failure("Elige una criatura aliada en pie.");
+  if (order.type === "rescue" && target.hp >= target.maxHp && !hasHarmful(target)) return failure("Esa criatura está ilesa.");
+  if (order.type === "unleash") {
+    if (target.effects.stun) return failure("Está aturdida y no podrá actuar esta ronda.");
+    if (!availableTargets(state, target, SKILLS[target.special]).length) return failure("Su habilidad especial no tiene objetivo ahora.");
   }
-  const entry = { type: order.type, ...(actor ? { actor: actor.id } : {}),
-    ...(target ? { target: target.id } : {}), ...(order.type === "move" ? { slot: order.slot } : {}) };
+  const entry = { type: order.type, ...(tactic.target !== "none" ? { target: target.id } : {}) };
   return { ok: true, state: { ...state, commands: { ...state.commands,
-    [side]: { remaining: command.remaining - rule.cost, orders: [...command.orders, entry] } } } };
+    [side]: { ...command, orders: [...command.orders, entry] } } } };
 }
 
 export function clearOrders(state, side = "player") {
-  return { ...state, commands: { ...state.commands, [side]: { remaining: state.rules.commandPoints, orders: [] } } };
+  return { ...state, commands: { ...state.commands, [side]: { ...state.commands[side], orders: [] } } };
 }
+
+function spend(state, side, order) {
+  const command = state.commands[side];
+  command.remaining -= 1;
+  command.used.push({ round: state.round, type: order.type, ...(order.target ? { target: order.target } : {}) });
+}
+
+function openTactics(state) {
+  for (const side of sides) for (const order of state.commands[side].orders) {
+    emit(state, "tactic", { side, tactic: order.type, target: order.target ?? null });
+    if (order.type === "unleash") continue;
+    spend(state, side, order);
+    const target = state.units.find(unit => unit.id === order.target);
+    if (order.type === "rescue" && alive(target)) {
+      const amount = Math.min(target.maxHp - target.hp, Math.round(target.maxHp * TACTIC_POWER.rescue));
+      if (amount) {
+        target.hp += amount;
+        emit(state, "heal", { actor: target.id, target: target.id, amount, periodic: false, tactic: true }, target);
+      }
+      const removed = Object.keys(target.effects).filter(id => EFFECTS[id].harmful);
+      for (const id of removed) delete target.effects[id];
+      if (removed.length) emit(state, "cleanse", { actor: target.id, target: target.id, effects: removed, tactic: true }, target);
+    }
+    if (order.type === "wall") {
+      for (const ally of state.units.filter(unit => unit.side === side && alive(unit))) {
+        const capacity = Math.floor(ally.maxHp * state.rules.shieldCap);
+        const amount = Math.max(0, Math.min(capacity - ally.shield, Math.round(ally.maxHp * TACTIC_POWER.wall)));
+        if (!amount) continue;
+        ally.shields.push({ source: "tactic", amount, until: state.round + 2 });
+        ally.shield += amount;
+        emit(state, "shield", { actor: ally.id, target: ally.id, amount, tactic: true }, ally);
+      }
+    }
+  }
+}
+
+// Desatar amplifica daño, curación y escudos, y alarga los estados.
+const unleashed = effect => ["damage", "heal", "shield"].includes(effect.type)
+  ? { ...effect, factor: (effect.factor ?? 1) * TACTIC_POWER.unleash }
+  : effect.type === "status" ? { ...effect, duration: (effect.duration ?? 1) + 1 } : effect;
 
 function chooseAction(state, actor, difficulty) {
   const orders = state.commands[actor.side].orders;
   const focus = orders.find(order => order.type === "focus")?.target;
-  const explicit = orders.find(order => order.actor === actor.id);
+  if (orders.some(order => order.type === "unleash" && order.target === actor.id)) {
+    const skill = SKILLS[actor.special];
+    const attack = ["offense", "control"].includes(skill.intent);
+    const targets = targetsFor(state, actor, skill, attack ? focus : null, difficulty);
+    if (targets.length) return { skill, targets, priority: 999, unleashed: true };
+  }
   const keys = [actor.special, actor.main, actor.basic].filter(key => canUse(state, actor, key));
   const choices = keys.flatMap(key => {
     const skill = SKILLS[key];
     const attack = ["offense", "control"].includes(skill.intent);
-    const requested = explicit?.type === "special" && key === actor.special ||
-      explicit?.type === "protect" && skill.intent === "guard";
-    const preference = requested && explicit.target ? explicit.target : attack ? focus : null;
-    const targets = targetsFor(state, actor, skill, preference, difficulty);
+    const targets = targetsFor(state, actor, skill, attack ? focus : null, difficulty);
     if (!targets.length || !usable(state, actor, key, targets[0].id)) return [];
     const target = targets[0];
     const critical = skill.intent === "heal" && fraction(target) < .38;
@@ -126,9 +151,9 @@ function chooseAction(state, actor, difficulty) {
         Number(fraction(target) < .55) * 4,
       buff: skill.effects.some(effect => target.effects[effect.id]) ? 5 : 24
     }[skill.intent];
-    const honorsOrder = requested && (!explicit.target || target.id === explicit.target);
-    const priority = (critical ? 120 : 0) + (honorsOrder ? 200 : 0) + value + (key === actor.special ? 4 : 0)
-      + (attack && target.id === focus ? 6 : 0) + (attack && difficulty === "hard" && target.effects.expose ? 8 : 0)
+    // Con un asalto concentrado, atacar al marcado pesa más que proteger o potenciar.
+    const priority = (critical ? 120 : 0) + value + (key === actor.special ? 4 : 0)
+      + (attack && target.id === focus ? 16 : 0) + (attack && difficulty === "hard" && target.effects.expose ? 8 : 0)
       - (difficulty === "beginner" && key === actor.special && !critical ? 11 : 0);
     return [{ skill, targets, priority }];
   });
@@ -158,20 +183,11 @@ function resultIfFinished(state, limit = false) {
 export function resolveRound(previous, difficulty = "normal", playerDifficulty = "normal") {
   if (previous.phase !== "orders") return previous;
   const state = {
-    ...previous, events: [], units: structuredClone(previous.units)
+    ...previous, events: [], units: structuredClone(previous.units), commands: structuredClone(previous.commands)
   };
   emit(state, "round");
   if (!resultIfFinished(state)) {
-    for (const side of sides) for (const order of state.commands[side].orders) {
-      emit(state, "order", { side, order: order.type, actor: order.actor, target: order.target, slot: order.slot });
-      const actor = state.units.find(unit => unit.id === order.actor);
-      if (!alive(actor) || actor.effects.stun) continue;
-      if (order.type === "defend") applyStatus(state, actor, actor, { id: "guard" });
-      if (order.type === "move") {
-        const other = state.units.find(unit => alive(unit) && unit.side === side && unit.slot === order.slot);
-        if (!actor.effects.root && !other?.effects.root) moveUnit(state, actor, order.slot, other);
-      }
-    }
+    openTactics(state);
     const initiative = state.units.filter(alive).map(unit => ({ unit, tie: random(state) }));
     initiative.sort((a, b) => stat(b.unit, "agility") - stat(a.unit, "agility") || a.tie - b.tie);
     emit(state, "initiative", { order: initiative.map(({ unit }) => unit.id) });
@@ -191,14 +207,17 @@ export function resolveRound(previous, difficulty = "normal", playerDifficulty =
         unit.cooldowns[skill.id] = state.round + skill.cooldown;
         unit.metrics.skills += 1;
       }
-      emit(state, "action", { actor: unit.id, skill: skill.id, targets: targets.map(target => target.id), special }, unit);
-      for (const target of targets) for (const effect of skill.effects) applyEffect(state, unit, target, effect);
+      if (action.unleashed) spend(state, unit.side, state.commands[unit.side].orders.find(order => order.type === "unleash"));
+      emit(state, "action", { actor: unit.id, skill: skill.id, targets: targets.map(target => target.id), special,
+        ...(action.unleashed ? { unleashed: true } : {}) }, unit);
+      const effects = action.unleashed ? skill.effects.map(unleashed) : skill.effects;
+      for (const target of targets) for (const effect of effects) applyEffect(state, unit, target, effect);
       if (resultIfFinished(state)) break;
     }
   }
   if (!state.result && !resultIfFinished(state, state.round >= state.rules.maxRounds)) {
     state.round += 1;
-    state.commands = commands(state.rules);
+    state.commands = Object.fromEntries(sides.map(side => [side, { ...state.commands[side], orders: [] }]));
     upkeep(state);
     resultIfFinished(state);
   }

@@ -1,6 +1,6 @@
 import { CARD_ORDERS } from "./card-order.js";
 import { COMBAT_ROLES, COMBAT_STATS } from "./creature-profiles.js";
-import { ORDERS, SLOTS, TRAINING_RULES } from "./combat/config.js";
+import { SLOTS, TACTICS, tacticCharges, tacticsPerRound, TRAINING_RULES } from "./combat/config.js";
 import { DIFFICULTIES } from "./combat/bots.js";
 import { EFFECTS } from "./combat/effects.js";
 import { budgetUsed, canUse, squadResults } from "./combat/engine.js";
@@ -36,7 +36,7 @@ export function builderShell(model) {
               ${field("Costo", "camp-cost", [["", "Todos"], ...[1,2,3,4,6].map(value => [value, value + " pts"])], model.filters.cost)}
               ${field("Afinidad", "camp-affinity", [["", "Todas"], ...model.affinities.map(id => [id, id])], model.filters.affinity)}
               ${field("Familia", "camp-family", [["", "Todas"], ["offense","Ofensiva"], ["guard","Protección"], ["heal","Curación"], ["cleanse","Purificación"], ["buff","Potenciación"], ["control","Control"]], model.filters.family)}
-              ${field("Disponibilidad", "camp-available", [["", "Todas"], ["free","Copias libres"], ["deployed","En escuadra"]], model.filters.available)}
+              ${field("Disponibilidad", "camp-available", [["", "Todas"], ["free","Copias libres"], ["deployed","En escuadra"], ["favorites","★ Favoritas"]], model.filters.available)}
               ${field("Ordenar por", "camp-sort", Object.entries(CARD_ORDERS), model.filters.sort)}
               ${field("Dirección", "camp-direction", [["desc","Descendente"],["asc","Ascendente"]], model.filters.direction)}
             </div>
@@ -46,9 +46,10 @@ export function builderShell(model) {
       </section>
       <section class="camp-panel formation" aria-labelledby="camp-formation-title">
         <div class="formation-head"><div><p class="eyebrow">Despliegue</p><h2 id="camp-formation-title">Tu formación</h2></div><div id="camp-budget"></div></div>
+        ${model.squadsEnabled ? '<div class="squad-bar" id="camp-squads"></div>' : ""}
         <div class="formation-board"><div class="formation-slots" id="camp-formation"></div></div>
-        <div class="foot-actions"><span id="camp-formation-hint">Selecciona una plaza o intercambia dos.</span>
-        ${button("remove", "Quitar criatura", "quiet", 'id="camp-remove"')}</div>
+        <div class="foot-actions"><span id="camp-formation-hint" role="status"></span>
+          <div class="slot-actions">${button("move-slot", "Mover", "quiet", 'id="camp-move"')}${button("slot-details", "Ficha", "quiet", 'id="camp-slot-details"')}${button("remove", "Quitar", "quiet", 'id="camp-remove"')}</div></div>
       </section>
       <section class="camp-panel rival" aria-labelledby="camp-rival-title">
         <p class="eyebrow">Oposición</p><h2 id="camp-rival-title">Escuadra rival</h2>
@@ -67,15 +68,16 @@ export function builderShell(model) {
 
 export function unitCard(unit, art, options = {}) {
   const attrs = options.attrs ?? "";
+  const states = (options.selected ? " is-selected" : "") + (options.moving ? " is-moving" : "") + (options.drop ? " is-drop" : "");
   if (!unit) {
-    return `<button type="button" class="empty-slot${options.selected ? " is-selected" : ""}" ${attrs} aria-label="${escape(options.label)}"><span aria-hidden="true">+</span> ${options.inBattle ? "Plaza libre" : "Vacía"}</button>`;
+    return `<button type="button" class="empty-slot${states}" ${attrs} aria-label="${escape(options.label)}"><span aria-hidden="true">+</span> ${options.inBattle ? "Plaza libre" : "Vacía"}</button>`;
   }
   const hp = options.inBattle ? unit.hp : unit.maxHp;
   const shield = unit.shield ?? 0;
   const effects = Object.keys(unit.effects ?? {});
   const roleText = roles(unit);
   const flavor = unit.flavor ?? {};
-  return `<button type="button" class="unit-card${options.selected ? " is-selected" : ""}${options.focused ? " is-focused" : ""}${hp <= 0 ? " down" : ""}"
+  return `<button type="button" class="unit-card${states}${options.focused ? " is-focused" : ""}${hp <= 0 ? " down" : ""}"
     data-name="${escape(unit.name)}" data-caster="${escape(flavor.caster ?? "mundane")}" data-strike="${escape(flavor.strike ?? "impact")}" data-element="${escape(flavor.element ?? "")}" aria-label="${escape([unit.name, options.label, options.inBattle ? hp + " de " + unit.maxHp + " de vitalidad" : roleText,options.condition].filter(Boolean).join(", "))}" ${attrs}>
     <div class="unit-fig">${art ? `<img src="${escape(art)}" alt="" decoding="async">` : ""}<span class="unit-badge">${options.inBattle ? "G" + unit.generation : "◈ " + unit.cost}</span></div>
     <div class="unit-copy"><strong>${escape(unit.name)}</strong>
@@ -85,11 +87,26 @@ export function unitCard(unit, art, options = {}) {
   </button>`;
 }
 
-export function builderFormation(slots, selected, portrait, clinical) {
+export function builderFormation(slots, selected, portrait, clinical, moving = null) {
   const cards = slots.map((entry, index) => unitCard(entry?.profile, entry ? portrait(entry.profile.cardId) : null,
-    { attrs: `data-slot="${index}"`, selected: index === selected, label: SLOTS[index],
+    { attrs: `data-slot="${index}" aria-pressed="${index === selected || index === moving}"`, selected: index === selected && moving === null,
+      moving: index === moving, drop: moving !== null && index !== moving, label: SLOTS[index],
       condition:clinical && entry ? entry.condition.blocked || `${entry.condition.fatigue} · ${entry.health.fatigue}/100${entry.health.wound ? " · "+entry.condition.wound : ""}` : "" }));
   return rank("Vanguardia") + cards.slice(0,3).join("") + rank("Retaguardia") + cards.slice(3).join("");
+}
+
+export function squadBar(squads, active, dirty, portrait, note = "") {
+  const current = squads[active];
+  const tabs = squads.map((squad, index) => {
+    const faces = squad.slots.filter(Boolean).map(item => portrait(item.cardId)).filter(Boolean);
+    return `<button type="button" class="squad-tab${index === active ? " active" : ""}" data-camp="squad-load" data-squad="${index}" aria-pressed="${index === active}">
+      <strong>${escape(squad.name)}</strong>
+      <span class="squad-faces">${faces.length ? faces.map(src => `<img src="${escape(src)}" alt="" loading="lazy">`).join("") : "<em>Vacío</em>"}</span></button>`;
+  }).join("");
+  return `<div class="squad-head"><h3>Escuadrones guardados</h3><small>Toca uno para cargarlo como base. Guarda hasta cinco.</small></div>
+    <div class="squad-tabs">${tabs}</div>
+    <div class="squad-actions"><span role="status">${note ? `<b class="squad-note">${escape(note)}</b>` : `${escape(current.name)}${dirty ? ' · <b class="squad-dirty">cambios sin guardar</b>' : current.slots.some(Boolean) ? " · guardado" : " · vacío"}`}</span>
+      <span>${button("squad-rename","Renombrar","quiet")}${button("squad-save","Guardar formación aquí",dirty ? "gold" : "quiet")}</span></div>`;
 }
 
 export function updateBudget(element, slots, maximum = TRAINING_RULES.budget) {
@@ -97,12 +114,12 @@ export function updateBudget(element, slots, maximum = TRAINING_RULES.budget) {
   element.innerHTML = `<div class="budget ${used > maximum ? "over" : ""}"><b>${used} / ${maximum}</b><span>${maximum - used} puntos libres</span></div>`;
 }
 
-export function rosterEntry(entry, free, portrait,clinical) {
+export function rosterEntry(entry, free, portrait,clinical,favorite = false) {
   const { profile, card } = entry;
   const unavailable = clinical ? entry.copies.filter(copy=>!copy.condition.available).length : 0;
   return `<div class="roster-row"><button type="button" class="roster-pick" data-pick="${escape(card.id)}" ${free > 0 ? "" : "disabled"}>
       <img class="roster-img" ${portrait ? `src="${escape(portrait)}"` : `data-portrait="${escape(card.id)}"`} alt="" loading="lazy" decoding="async">
-      <span><strong>${escape(card.name)}</strong><small>G${profile.generation} · ${escape(roles(profile))}</small><small>VIT ${profile.stats.vitality} · AGI ${profile.stats.agility} · ${free} libres${unavailable ? " · "+unavailable+" con restricción" : ""}</small></span>
+      <span><strong>${favorite ? '<i class="roster-fav" title="Favorita">★</i> ' : ""}${escape(card.name)}</strong><small>G${profile.generation} · ${escape(roles(profile))}</small><small>VIT ${profile.stats.vitality} · AGI ${profile.stats.agility} · ${free} libres${unavailable ? " · "+unavailable+" con restricción" : ""}</small></span>
       <span class="cost">◈ ${profile.cost}</span></button>
     <button type="button" class="icon-btn" data-details="${escape(card.id)}" aria-label="Ficha de ${escape(card.name)}">ⓘ</button></div>`;
 }
@@ -143,9 +160,11 @@ export function battleShell(state, model, portrait) {
       </div>
     </div>
     <div class="combat-info">
-      <section class="camp-panel orders" aria-label="Órdenes">
-        <div class="order-head"><h2>Órdenes</h2><span id="order-points"></span></div>
+      <section class="camp-panel orders" aria-labelledby="tactics-title">
+        <div class="order-head"><h2 id="tactics-title">Mandos</h2><span id="order-points"></span></div>
+        <p class="tactic-intro">Tus criaturas luchan solas; tú decides los momentos clave. Tienes <b>${tacticCharges(state.rules)} mandos por combate</b> y puedes preparar <b>${tacticsPerRound(state.rules)} por ronda</b>. Se ejecutan al avanzar la ronda.</p>
         <div id="order-list"></div><p class="tactic" id="order-note" role="status"></p>
+        ${combatHelp(state)}
       </section>
       <section class="camp-panel combat-detail" id="camp-unit-panel" aria-label="Detalle de criatura"></section>
       <details class="camp-panel log battle-log"><summary>Crónica de la ronda</summary><ol class="log-lines" id="camp-log"></ol></details>
@@ -154,37 +173,70 @@ export function battleShell(state, model, portrait) {
       button("reset", "Reiniciar", "quiet")+button("exit", "Volver a formación", "quiet")}</div>`;
 }
 
-export function orderPanel(state, model) {
+export function combatHelp(state) {
+  const { maxRounds, pressure } = state.rules;
+  return `<details class="combat-help"><summary>¿Cómo funciona el combate?</summary>
+    <ol>
+      <li><b>Rondas.</b> En cada ronda todas las criaturas en pie actúan una vez, de la más ágil a la más lenta.</li>
+      <li><b>Habilidades.</b> Cada criatura elige sola entre su básica (siempre lista), su principal y su especial (estas dos tienen recarga). Consulta su ficha tocando su retrato.</li>
+      <li><b>Posiciones.</b> La vanguardia cubre a la retaguardia: los ataques cuerpo a cuerpo solo alcanzan la fila de delante, salvo las criaturas aéreas.</li>
+      <li><b>Mandos.</b> Tú no controlas cada golpe: diriges. Prepara un mando, avanza la ronda y se ejecuta. Los que no uses se guardan para después.</li>
+      <li><b>Victoria.</b> Gana quien deje al rival sin criaturas en pie. Si se llega a la ronda ${maxRounds}, gana quien conserve más vitalidad.${pressure ? ` Desde la ronda ${pressure.starts} la presión del duelo sube el daño y baja la curación.` : ""}</li>
+      <li><b>Automático y Resolver.</b> En automático el estratega gasta tus mandos por ti; puedes adelantarte eligiendo uno. Resolver termina el combate al instante.</li>
+    </ol>
+    <dl class="tactic-glossary">${Object.values(TACTICS).map(tactic => `<div><dt>${tactic.icon} ${tactic.name}</dt><dd>${tactic.description}</dd></div>`).join("")}</dl>
+  </details>`;
+}
+
+export function tacticPips(command, total) {
+  const used = total - command.remaining;
+  return Array.from({ length: total }, (_, index) =>
+    `<i class="${index < used ? "spent" : index < used + command.orders.length ? "queued" : "ready"}"></i>`).join("");
+}
+
+export function tacticPanel(state, model) {
   const command = state.commands.player;
-  const actor = state.units.find(unit => unit.id === model.actor && unit.side === "player" && unit.hp > 0);
-  const actorOccupied = !actor || actor.effects.stun || command.orders.some(entry => entry.actor === actor.id);
-  const unavailable = {
-    focus: command.orders.some(entry => entry.type === "focus"),
-    protect: !actor || ![actor.main, actor.special].some(key => SKILLS[key].intent === "guard" && canUse(state, actor, key)),
-    move: actor?.effects.root || command.orders.some(entry => entry.type === "move"),
-    special: !actor || !canUse(state, actor, actor.special)
-  };
-  const options = Object.entries(ORDERS).map(([key, order]) => {
-    const disabled = model.busy || !command.remaining || key !== "focus" && actorOccupied || unavailable[key];
-    return button("order", order.icon + " " + order.name, model.armed === key ? "armed" : "",
-      `data-order="${key}" title="${escape(order.description)}" ${disabled ? "disabled" : ""}`);
-  });
-  return `<div class="order-list">${options.join("")}${command.orders.length ?
-    button("clear", "Limpiar", "quiet", model.busy ? "disabled" : "") : ""}</div>
-    ${command.orders.length ? `<p class="tactic">${command.orders.map(order => ORDERS[order.type].name).join(" · ")}</p>` : ""}`;
+  const queued = command.orders[0];
+  const left = command.remaining - command.orders.length;
+  const name = id => state.units.find(unit => unit.id === id)?.name ?? "";
+  const cards = Object.entries(TACTICS).map(([key, tactic]) => {
+    const isQueued = queued?.type === key;
+    const disabled = model.busy || !isQueued && (Boolean(queued) || left <= 0);
+    const css = ["tactic-card", model.armed === key ? "armed" : "", isQueued ? "queued" : ""].filter(Boolean).join(" ");
+    return `<button type="button" data-camp="tactic" data-tactic="${key}" class="${css}" title="${escape(tactic.description)}"
+      aria-pressed="${model.armed === key || isQueued}" ${disabled ? "disabled" : ""}>
+      <span class="tactic-icon" aria-hidden="true">${tactic.icon}</span>
+      <span class="tactic-copy"><strong>${tactic.name}</strong><small>${tactic.short}</small></span></button>`;
+  }).join("");
+  return `<div class="tactic-grid">${cards}</div>
+    ${queued ? `<div class="tactic-queued"><span>Preparado para esta ronda: <b>${TACTICS[queued.type].icon} ${TACTICS[queued.type].name}</b>${queued.target ? " → " + escape(name(queued.target)) : ""}</span>
+      ${button("clear", "Cancelar", "quiet", model.busy ? "disabled" : "")}</div>` : ""}`;
+}
+
+export function tacticNote(state, model) {
+  const command = state.commands.player;
+  const left = command.remaining - command.orders.length;
+  const armed = TACTICS[model.armed];
+  if (model.busy) return "Resolviendo la ronda…";
+  if (armed) return `${armed.name}: ${armed.target === "enemy" ? "toca al rival que quieres atacar entre todos" : "toca a la criatura aliada que lo recibirá"}. ${armed.description}`;
+  if (command.orders.length) return model.auto ? "El mando se ejecutará en la próxima ronda." : "Listo. Se ejecutará al pulsar «Avanzar ronda».";
+  if (left <= 0) return `Ya usaste tus ${tacticCharges(state.rules)} mandos. El resto del combate depende de tus criaturas.`;
+  if (model.auto) return "Modo automático: el estratega usa tus mandos cuando hacen falta. Puedes adelantarte eligiendo uno.";
+  return "Elige un mando o pulsa «Avanzar ronda» para guardarlos para más adelante.";
 }
 
 const labels = { initiative: "Iniciativa", action: "Habilidad", damage: "Daño", heal: "Curación", shield: "Escudo",
   intercept: "Intercepción", status: "Estado", cleanse: "Purificación", down: "Incapacitación",
-  order: "Orden", move: "Posición", skip: "Turno perdido" };
+  tactic: "Mando", move: "Posición", skip: "Turno perdido" };
 
 export function eventText(event, names) {
   const name = id => names.get(id) ?? "Escuadra";
   if (event.type === "initiative") return "Iniciativa · " + event.order.map(name).join(" › ");
   if (event.type === "action") {
-    return name(event.actor) + " · " + SKILLS[event.skill].name + " → " + event.targets.map(name).join(", ");
+    return name(event.actor) + " · " + (event.unleashed ? "✦ Desatada: " : "") + SKILLS[event.skill].name + " → " + event.targets.map(name).join(", ");
   }
-  if (event.type === "order") return (event.side === "enemy" ? "Rival" : "Tu formación") + " · " + ORDERS[event.order].name;
+  if (event.type === "tactic") return (event.side === "enemy" ? "Mando rival" : "Tu mando") + " · " +
+    TACTICS[event.tactic].name + (event.target ? " → " + name(event.target) : "");
   if (event.type === "status") return name(event.target) + " · " + EFFECTS[event.effect].name;
   if (event.type === "down" || event.type === "cleanse") return name(event.target) + " · " + labels[event.type];
   if (event.type === "damage" && event.absorbed) return name(event.target) + " · " + event.amount + " de daño · ⬟ " + event.absorbed;

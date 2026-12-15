@@ -570,3 +570,63 @@ export function drawStatusMarks(ctx, statuses, to, p) {
     }
   }
 }
+
+// Mandos: cada uno tiene una marca propia y más grande que una habilidad normal.
+export const TACTIC_COLORS = Object.freeze({ focus: "#ff6f61", rescue: VFX_COLORS.heal, wall: "#d9c19a", unleash: "#ffd66b" });
+
+// local: 0→1 durante todo el mando; after: 0→1 desde que aterriza.
+export function drawTactic(ctx, tactic, to, local, after, landed, quality, index = 0) {
+  const { x, y } = to;
+  const color = TACTIC_COLORS[tactic];
+  ctx.strokeStyle = ctx.fillStyle = color;
+  if (tactic === "focus") {
+    // Retícula que se cierra sobre el rival marcado.
+    const close = ease(Math.min(1, local * 1.8));
+    const r = 46 - close * 18;
+    ctx.globalAlpha = landed ? Math.max(0, 1 - after * .8) : Math.min(1, local * 3);
+    ctx.lineWidth = 2.6;
+    ring(ctx, x, y, r, r, 2.6);
+    ring(ctx, x, y, r * .45, r * .45, 1.6);
+    const spin = local * Math.PI;
+    for (let i = 0; i < 4; i++) {
+      const a = spin + i * Math.PI / 2;
+      line(ctx, [[x + Math.cos(a) * (r + 4), y + Math.sin(a) * (r + 4)], [x + Math.cos(a) * (r - 9), y + Math.sin(a) * (r - 9)]], 2.6);
+    }
+  } else if (tactic === "rescue") {
+    if (!landed) {
+      // Columna de luz que baja sobre el aliado.
+      ctx.globalAlpha = Math.min(.55, local * 1.6);
+      const grad = ctx.createLinearGradient(x, y - 120, x, y + 30);
+      grad.addColorStop(0, "#7dffa800");
+      grad.addColorStop(1, "#7dffa866");
+      ctx.fillStyle = grad;
+      ctx.fillRect(x - 18, y - 120, 36, 150);
+    } else {
+      drawImpact(ctx, { impact: "cross", color }, to, after, quality, 1.75);
+      ctx.globalAlpha = Math.max(0, 1 - after);
+      ring(ctx, x, y + 6, 22 + after * 40, 9 + after * 14, 2);
+    }
+  } else if (tactic === "wall") {
+    if (landed) {
+      drawImpact(ctx, { impact: "wall", color }, to, Math.min(1, after * .85), quality, 1.05);
+      drawImpact(ctx, { impact: "shield", color: VFX_COLORS.shield }, to, after, "reduced", 1.1, index);
+    } else {
+      ctx.globalAlpha = Math.min(.7, local * 2);
+      line(ctx, [[x - 34, y + 32], [x + 34, y + 32]], 3);
+    }
+  } else if (tactic === "unleash") {
+    // Aura dorada que crece alrededor de quien va a desatar su especial.
+    for (let i = 0; i < 3; i++) {
+      const t = (local * 1.4 + i / 3) % 1;
+      ctx.globalAlpha = (1 - t) * .8;
+      ctx.lineWidth = 2.2;
+      ring(ctx, x, y + 14, 16 + t * 44, 6 + t * 16, 2.2);
+    }
+    if (quality !== "minimal") for (let i = 0; i < 7; i++) {
+      const a = i / 7 * Math.PI * 2 + local * 3;
+      ctx.globalAlpha = .8 * (1 - local);
+      star(ctx, x + Math.cos(a) * 34, y - 10 + Math.sin(a) * 18 - local * 22, 4, 4);
+    }
+  }
+  ctx.globalAlpha = 1;
+}

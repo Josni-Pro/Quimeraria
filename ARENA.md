@@ -67,7 +67,7 @@ Se aplican 0 %, 5 % y 10 % de descuento. El coste esperado divide el precio efec
 
 ## Arena contra bots
 
-La Arena reaprovecha perfiles, formación, dos puntos de mando, resolución, restricciones, ritmos, animaciones y sonido del entrenamiento. Tres contratos por tablero ofrecen un duelo accesible, otro equilibrado y otro desafiante. Se muestran estrategia, retratos, coste real, cantidad, ficha por criatura y recompensa potencial. El tablero resulta de un contador de encuentros y del rango. Se renueva al cerrar un combate, incluida una retirada registrada como derrota. Los bots usan cartas reales y variantes de la Forja en un archivo de sólo lectura para el jugador. Enfrentarlas no añade cartas, descubrimientos ni progenitores a la cuenta.
+La Arena reaprovecha perfiles, formación, mandos, resolución, restricciones, ritmos, animaciones y sonido del entrenamiento. Tres contratos por tablero ofrecen un duelo accesible, otro equilibrado y otro desafiante. Se muestran estrategia, retratos, coste real, cantidad, ficha por criatura y recompensa potencial. El tablero resulta de un contador de encuentros y del rango. Se renueva al cerrar un combate, incluida una retirada registrada como derrota. Los bots usan cartas reales y variantes de la Forja en un archivo de sólo lectura para el jugador. Enfrentarlas no añade cartas, descubrimientos ni progenitores a la cuenta.
 
 | Rango | Puntos | Premio único |
 | --- | ---: | ---: |
@@ -93,10 +93,29 @@ Fortaleza protege y cura. Depredadores presionan por iniciativa. Concilio Arcano
 | Seis marcas de bronce | Hasta 6 puntos | Sobre de la Naturaleza |
 | El pacto de tres | Hasta 3 criaturas, 8 puntos y sin G4 | Sobre de las Profundidades |
 
-Las recompensas se entregan al cerrar el encuentro. El formato 6 migra partidas 1–5. El registro activo guarda perfiles, reglas, semilla y las órdenes ya resueltas hasta la ronda actual. Al recuperar una batalla vuelve a ejecutar esa secuencia. Las órdenes sin avanzar se vuelven a seleccionar. Los resultados guardan constitución, puntos, premio, ascenso y rondas en un historial de 18 encuentros. La primera victoria queda ligada al campeón o desafío y el ascenso al máximo histórico. La entrada es gratuita y la incapacidad termina con el combate.
+Las recompensas se entregan al cerrar el encuentro. El formato 6 migra partidas 1–5. El registro activo guarda perfiles, reglas, semilla y los mandos ya resueltos hasta la ronda actual. Al recuperar una batalla vuelve a ejecutar esa secuencia. Un mando preparado sin avanzar se vuelve a elegir. Los encuentros guardados con las órdenes antiguas se descartan al cargar, sin penalización. Los resultados guardan constitución, puntos, premio, ascenso y rondas en un historial de 18 encuentros. La primera victoria queda ligada al campeón o desafío y el ascenso al máximo histórico. La entrada es gratuita y la incapacidad termina con el combate.
 
 ## Arte y verificación
 
 La Arena usa tres pinturas originales, con variantes WebP para escritorio y móvil. Cada rango tiene un emblema vectorial y cada arquetipo su propio estandarte. El duelo comparte la presentación táctica de entrenamiento y añade entrada breve, escenario por contrato y un recibo de rango y premios. Los ajustes gráficos y el movimiento reducido se aplican al duelo y a sus celebraciones. [Registro de los escenarios](GUIA-ARTISTICA.md#escenarios-de-arena)
 
 Pasaron 63 pruebas automatizadas. En Chromium se verificaron el orden compartido, los tres escenarios de Arena, perfiles, recuperación de ronda, ascenso a Bronce, premio de campeón y de desafío, y 140 sobres mixtos con 920 cartas entre una apertura por tipo y otra global. En el lote global de 120 sobres se verificó paginación y saldo intacto. Las pruebas a 360, 393 y 430 píxeles fueron en emulación táctil. Se entregan capturas reales, grabación de combate y ascenso, auditoría y simulaciones completas. La muestra G2–G4 y los duelos de formación siguen siendo muestreos.
+
+## Mandos
+
+Las criaturas eligen solas su habilidad en cada ronda. Quien dirige la escuadra dispone de **3 mandos por combate** y puede preparar **1 por ronda**. Un mando se gasta al ejecutarse.
+
+| Mando | Efecto |
+| --- | --- |
+| ⌖ Asalto concentrado | Las criaturas que alcanzan al rival marcado lo priorizan y le hacen +25 % de daño durante la ronda. |
+| ✚ Socorro | Al empezar la ronda, el aliado elegido recupera el 35 % de su vitalidad máxima y pierde los estados negativos. |
+| ⬟ Muralla | Al empezar la ronda, cada aliado recibe un escudo del 18 % de su vitalidad máxima que dura esa ronda y la siguiente. |
+| ✦ Desatar | El aliado elegido usa su especial en su turno aunque esté en recarga o silenciado, con +50 % de potencia y estados una ronda más largos. Si no llega a actuar, el mando se recupera. |
+
+Los rivales también usan mandos: ninguno en Principiante, hasta 2 en Normal y hasta 3 en Difícil. El modo automático y «Resolver combate» dejan los mandos del jugador al estratega, que usa las mismas reglas que un rival difícil.
+
+`node scripts/arena-sim.mjs 150` compara una escuadra sin mandos con el estratega automático en el tablero de 0, 300 y 900 puntos. Con el estratega, la tasa de victoria en Difícil sube de 60 a 73 % con 0 puntos, de 47 a 59 % con 300 y de 49 a 62 % con 900. En Normal y Principiante la mejora es menor, porque esos rivales usan menos mandos. Los valores quedan cerca de los de la versión anterior. Un comandante de prueba que simula cada opción antes de decidir gana entre 20 y 35 puntos más que sin mandos. Ese margen indica cuánto puede aportar el juego manual bien dirigido. Ningún mando domina: el comandante de prueba usó los cuatro con frecuencias parecidas.
+
+## Escuadrones guardados
+
+El constructor de la Arena ofrece cinco escuadrones con nombre que se guardan en la partida. Al cargar uno se usa el mismo ejemplar si está libre o, si no, otro ejemplar disponible de la misma carta. Las cartas sin ejemplares libres se indican y su plaza queda vacía. La formación en edición no sobrescribe el escuadrón hasta pulsar «Guardar formación aquí».

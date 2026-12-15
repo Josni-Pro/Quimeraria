@@ -1,7 +1,7 @@
 import { SKILLS } from "./combat/skills.js";
 
 export const AUTOMATIC_GAP = 115;
-const tier = { basic: 237, main: 325, special: 505, secondary: 157 };
+const tier = { basic: 237, main: 325, special: 505, unleash: 760, tactic: 560, prepare: 330, secondary: 157 };
 const transitions = new Set(["damage", "heal", "shield", "status", "cleanse", "down", "intercept", "move"]);
 
 export function playbackPlan(events, quality) {
@@ -11,6 +11,11 @@ export function playbackPlan(events, quality) {
   for (const event of events) {
     if (event.type === "action") {
       action = { action: event, changes: [] };
+      groups.push(action);
+      secondary = null;
+    } else if (event.type === "tactic") {
+      // Un mando abre su propio momento: sus curas y escudos aterrizan con él.
+      action = { action: null, tactic: event, changes: [] };
       groups.push(action);
       secondary = null;
     } else if (action && transitions.has(event.type) && !event.periodic) {
@@ -37,17 +42,19 @@ export function playbackPlan(events, quality) {
   let start = 0;
   return groups.map(group => {
     const skill = group.action && SKILLS[group.action.skill];
-    const kind = skill ? group.action.special ? "special" : skill.cooldown ? "main" : "basic" : "secondary";
-    const visual = group.move || group.changes.some(event => transitions.has(event.type) || event.type === "skip");
+    const kind = skill ? group.action.unleashed ? "unleash" : group.action.special ? "special" : skill.cooldown ? "main" : "basic"
+      : group.tactic ? group.tactic.tactic === "unleash" ? "prepare" : "tactic" : "secondary";
+    const visual = group.tactic || group.move || group.changes.some(event => transitions.has(event.type) || event.type === "skip");
     const duration = !skill && !visual ? 0 : tier[kind] * ({ full: 1, reduced: .92, minimal: .66 }[quality] ?? 1);
-    const impact = start + duration * (skill ? .48 : .26);
+    const impact = start + duration * (skill ? .48 : group.tactic ? .42 : .26);
     const clip = { ...group, skill, kind, start, impact, end: start + duration };
     // La siguiente preparación puede empezar en la cola de la anterior. Los impactos mantienen su orden.
-    start += duration - (skill ? Math.min(61, duration * .22) : 0);
+    start += duration - (skill || group.tactic ? Math.min(61, duration * .22) : 0);
     return clip;
   });
 }
 
 export function applyPlaybackClip(clip, apply) {
-  apply(clip.action ? [clip.action, ...clip.changes] : clip.changes);
+  const head = clip.action ?? clip.tactic;
+  apply(head ? [head, ...clip.changes] : clip.changes);
 }

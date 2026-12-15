@@ -15,6 +15,7 @@ import { historicalPack, packDefinition } from "./pack-config.js";
 import { restorePackData } from "./pack-transactions.js";
 import { restoreArena } from "./arena-records.js";
 import { COMBAT_STATS, setParentResolver } from "./creature-profiles.js";
+import { emptySquads, restoreFavorites, restoreSquads } from "./saved-lists.js";
 
 export const SAVE_VERSION = 8;
 export const MAX_GENERATION = ALCHEMY.maxGeneration;
@@ -103,6 +104,8 @@ export function createGame() {
     settings: { animation: "full" },
     expeditions: { active: [], cleared: {} },
     tutorial: { step: "welcome" },
+    squads: emptySquads(),
+    favorites: [],
     stats: { packs: 0, fusions: 0, fusionFailures: 0, essencesCreated: 0, essencesUsed: 0, expeditions: 0, won: 0, missions: {} }
   };
 }
@@ -890,6 +893,9 @@ export function loadGame(serialized) {
   Object.assign(state,restoreLegacyCopies(raw.legacyCopies,state));
   Object.assign(state,restoreHealth(raw,state));
   Object.assign(state,restoreExpeditions(raw,state));
+  const exists = id => Boolean(getCard(id, cards));
+  state.squads = restoreSquads(raw.squads, exists);
+  state.favorites = restoreFavorites(raw.favorites, exists);
   state.tutorial = { step: TUTORIAL_STEPS.includes(raw.tutorial?.step) && raw.tutorial.step !== "welcome" ? raw.tutorial.step
     : raw.tutorial?.step === "welcome" ? "welcome" : "done" };
   state.history = restoreHistory(raw.history, state);

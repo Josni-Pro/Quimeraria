@@ -1,5 +1,6 @@
 import { ARCHETYPES, ARENA_HISTORY_LIMIT, ARENA_RANKS, CHALLENGES, CHAMPIONS, ranking } from "./arena-config.js";
 import { packDefinition } from "./pack-config.js";
+import { TACTICS } from "./combat/config.js";
 
 const natural = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 export function arenaProgress(game) {
@@ -22,7 +23,8 @@ export function restoreArena(saved) {
   // El encuentro activo acota la retransmisión a treinta rondas y conserva perfiles cerrados.
   const activeMatch = typeof active?.id === "string" && validTeam(active.player) && validTeam(active.enemy) &&
     Array.isArray(active.turns) && active.turns.length <= 30 &&
-    active.turns.every(turn => Array.isArray(turn) && turn.length <= 2) &&
+    // Los encuentros guardados con las órdenes antiguas se descartan sin penalización.
+    active.turns.every(turn => Array.isArray(turn) && turn.length <= 1 && turn.every(order => Object.hasOwn(TACTICS,order?.type))) &&
     Object.hasOwn(ARCHETYPES,active.offer?.family) && ["beginner","normal","hard"].includes(active.offer.difficulty)
       ? active : null;
   const history = Array.isArray(saved.history) ? saved.history.filter(entry => typeof entry?.name === "string" &&
