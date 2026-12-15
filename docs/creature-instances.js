@@ -34,7 +34,21 @@ export function creatureCopies(game,cardId) {
 }
 
 export function activeCopies(game) {
+  return new Set([...arenaCopies(game),...expeditionCopies(game)]);
+}
+
+export function arenaCopies(game) {
   return new Set((game.arena?.active?.player ?? []).filter(Boolean).map(copy=>copy.copyId));
+}
+
+export function expeditionCopies(game) {
+  return new Set((game.expeditions?.active ?? []).flatMap(entry=>entry.members ?? []).map(member=>member.copyId));
+}
+
+export function occupationLabel(game,copyId) {
+  if (arenaCopies(game).has(copyId)) return "En Arena";
+  if (expeditionCopies(game).has(copyId)) return "De expedición";
+  return "";
 }
 
 export function chooseMaterials(game,cards,copyIds) {

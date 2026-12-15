@@ -152,20 +152,20 @@ function adaptedFauna(parents, variant) {
   const inherited = guide.concept.features[0] ?? (tracking ? "olfato" : "escucha silenciosa");
   if (tracking) {
     const relays = guide.concept.tags.includes("pack");
-    const form = relays ? "Rastreador de Coraza" : "Acechador de Sotavento";
+    const form = relays ? "rastreador" : "acechador";
     const signs = relays
       ? "las cámaras nasales separan rastros superpuestos para que el grupo mantenga la misma senda"
       : "la criatura cierra una cámara nasal al viento y sigue un rastro fino sin levantar polvo";
-    return variant("scent-vanguard", "adaptation", "uncommon", "scent-beacons", `${form} · ${carrier.card.name}`,
-      `${carrier.card.name} aporta ${carrierFeature} y el apoyo para abrir camino. El linaje de ${guide.card.name} añade ${inherited}; ${signs}.`,
+    return variant("scent-vanguard", "adaptation", "uncommon", "scent-beacons", `${carrier.card.name} ${form}`,
+      `Un ${carrier.card.name} con ${carrierFeature} que abre camino al frente del grupo. De ${guide.card.name} heredó el olfato: ${signs}.`,
       { nature: "biological", anatomy: "quadruped", size: carrier.concept.size, bodySource,
         role: "guardian", secondaryRole: relays ? "logistics" : "assassin", tags: ["tracker", "carrier"],
         materials: [carrier.concept.materials[0] ?? "hueso"],
         features: [carrierFeature, "cámaras nasales", inherited], capabilities: ["intercept"], utility: ["explore", "transport"] },
       `Cuerpo terrestre de ${carrier.card.name}, cuatro patas con apoyo y ${carrierFeature}. El hocico de ${guide.card.name} incorpora cámaras nasales visibles sobre un rastro en el suelo.`);
   }
-  return variant("night-ridge", "adaptation", "uncommon", "night-disc", `Vigía de Escucha · ${carrier.card.name}`,
-    `La silueta de ${carrier.card.name} conserva ${carrierFeature}. Un disco de plumas del linaje de ${guide.card.name} conduce sonidos hacia dos cámaras laterales. El guardián detecta pasos desde tierra sin volar.`,
+  return variant("night-ridge", "adaptation", "uncommon", "night-disc", `Vigía nocturno de ${carrier.card.name}`,
+    `Tiene el cuerpo de ${carrier.card.name}, pero alrededor del hocico le creció un disco de plumas como el de ${guide.card.name}. Oye los pasos de un intruso mucho antes de verlo.`,
     { nature: "biological", anatomy: "quadruped", size: carrier.concept.size, bodySource,
       role: "controller", secondaryRole: "guardian", features: [carrierFeature, "disco acústico de plumas", "cámaras laterales"],
       materials: ["hueso", "plumas"], capabilities: ["slow"], utility: ["explore", "protect"] },

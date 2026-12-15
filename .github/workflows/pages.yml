@@ -1,0 +1,47 @@
+# Publica en GitHub Pages solo la versión pública del juego (dist/).
+# Requiere, una sola vez: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Publicar juego
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pruebas
+        run: |
+          node tests/balance.mjs > /dev/null
+          node tests/portraits.mjs > /dev/null
+          node tests/alchemy.mjs > /dev/null
+          node tests/static.mjs > /dev/null
+          node --test tests/ritual.mjs tests/variants.mjs tests/art-batches.mjs tests/aberrations.mjs tests/combat.mjs tests/playback.mjs tests/packs.mjs tests/arena.mjs tests/health.mjs tests/expeditions.mjs
+      - name: Preparar versión pública
+        run: node scripts/build-static.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,5 +1,7 @@
 # Quimeraria · Combate y entrenamiento
 
+> **Nota:** el campo de entrenamiento se retiró del juego. La Arena conserva el motor de combate descrito aquí; este documento queda como registro histórico.
+
 El acceso **Entrenamiento** de la navegación abre el Santuario del Umbral. Para revisar la rama antes de publicarla, sirve la carpeta `docs` con `python3 -m http.server 8000 --directory docs` y abre `http://localhost:8000/training.html`. Tras incorporar la rama, la ruta de GitHub Pages será `/Quimeraria/training.html`.
 
 ## Entrenar

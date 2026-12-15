@@ -122,3 +122,12 @@ export function nameFusion(id, a, b, getBaseCard) {
   const stemEpithet = motif(stemAncestor)[2];
   return `${name} ${bodyEpithet} y ${stemEpithet}`;
 }
+
+// Epíteto que identifica un linaje en nombres compuestos ("de la Manada").
+export function cardEpithet(card, getBaseCard = () => null) {
+  const known = card.nameMotif ?? CARD_MOTIFS[card.id];
+  if (known) return known[2];
+  const ancestor = (card.lineage ?? []).map(getBaseCard).find(base => base && CARD_MOTIFS[base.id] && CREATURE_CATEGORIES.has(base.category))
+    ?? (card.lineage ?? []).map(getBaseCard).find(base => base && CARD_MOTIFS[base.id]);
+  return ancestor ? CARD_MOTIFS[ancestor.id][2] : motif(card)[2];
+}

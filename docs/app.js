@@ -1,14 +1,17 @@
 import { mountGameNavigation } from "./game-nav.js";
 import { PRESENTATION_KEY as soundKey, SAVE_KEY } from "./save-store.js";
-import { activeCopies, chooseMaterials, creatureCopies } from "./creature-instances.js";
-import { healthFor, healthSummary } from "./health.js";
+import { activeCopies, chooseMaterials, creatureCopies, occupationLabel } from "./creature-instances.js";
+import { healCopies, healCost, healthFor, healthSummary, minutesToRecover } from "./health.js";
 import { conditionLabel, healthDetails } from "./health-ui.js";
 import { CARD_ORDERS, readCardOrder, recentCards, sortCardEntries, writeCardOrder } from "./card-order.js";
-import { ABILITIES, CARDS, CATEGORIES, ECONOMY, MISSIONS, RARITIES, STATS, TRAITS } from "./catalog.js";
+import { ABILITIES, CARDS, CATEGORIES, ECONOMY, RARITIES, TRAITS } from "./catalog.js";
 import {
-  acknowledgeReveal, createEssence, createGame, describeDiscoveredFusion, fuseCards, getCard, getExpeditionSlots, getFusionCopies, loadGame,
-  MAX_GENERATION, previewExpedition, previewFusion, runExpedition, serializeGame, setAnimationMode, useEssence
+  acknowledgeReveal, advanceTutorial, createEssence, createGame, describeDiscoveredFusion, fuseCards, getCard, getFusionCopies, loadGame,
+  MAX_GENERATION, previewFusion, serializeGame, setAnimationMode, skipTutorial, startTutorial, tutorialStep, TUTORIAL_GIFT, useEssence
 } from "./engine.js";
+import { bestCopy, claimExpedition, EXPEDITION_ROUTES, EXPEDITION_RULES, expeditionOutcome, expeditionRoute, expeditionState, focusLabel,
+  forecast, formatDuration, previewExpedition, recallExpedition, startExpedition, traitLabel } from "./expeditions.js";
+import { conditionArt, conditionClasses, conditionNote, conditionStyle } from "./condition-visual.js";
 import { getPortrait, portraitFinish, portraitLevelFor, portraitStatus } from "./illustrations.js";
 import { describeFusionPortrait } from "./fusion-art.js";
 import { PORTRAIT_PROFILES } from "./portrait-profiles.js";
@@ -17,7 +20,9 @@ import { energyAccent, playRitual } from "./ritual.js";
 import { ALCHEMY } from "./game-config.js";
 import { FAILURE_FAMILIES } from "./aberration-concepts.js";
 import { CONCEPT_LABELS, getCreatureConcept } from "./creature-concepts.js";
-import { CAPABILITY_FAMILIES, COMBAT_ROLES, COMBAT_STATS, getCreatureProfiles, MOBILITY_LABELS, UTILITY_FAMILIES } from "./creature-profiles.js";
+import { CAPABILITY_FAMILIES, COMBAT_ROLES, COMBAT_STATS, getCreatureProfiles, MOBILITY_LABELS, STAT_HELP, STAT_ICONS, STAT_SHORT, UTILITY_FAMILIES } from "./creature-profiles.js";
+import { ABILITY_STAT, abilityBonusPercent } from "./expeditions.js";
+import { DEV_KEY, devSettings } from "./save-store.js";
 import { VARIANT_FAMILIES, VARIANT_QUALITY_LABELS } from "./fusion-variants.js";
 
 import { oddsDetails, openingDetails, purchaseDetails, renderCheckoutTotal, renderPackOpening, renderPackShop } from "./pack-shop.js";
@@ -32,28 +37,27 @@ const app = document.querySelector("#app");
 const modal = document.querySelector("#modal");
 const modalContent = document.querySelector("#modal-content");
 const toast = document.querySelector("#toast");
-const icons = { power: "⚔", guard: "⛨", focus: "✧" };
 const sigils = { human: "✺", animal: "❖", extinct: "◈", mythic: "✵", deity: "✷", fusion: "✧", aberration: "◬" };
 const preferredOrder = ["alquimista", "lobo", "mamut", "buho", "obrero", "zorro"];
 const pages = {
   forja: { title: "Forja de fusión", description: "Combina dos cartas y descubre la quimera que nace de sus rasgos." },
-  alquimia: { title: "Alquimia", description: "Recupera linajes de las aberraciones y conviértelos en una nueva fusión." },
+  alquimia: { title: "Alquimia", description: "Convierte las aberraciones de las fusiones fallidas en esencias que recuperan sus linajes." },
   coleccion: { title: "Colección", description: "Consulta tus cartas, sus rasgos y las quimeras que has descubierto." },
   sobres: { title: "Tienda de sobres", description: "Compra sobres con óbolos y encuentra materiales para nuevas fusiones." },
-  expediciones: { title: "Expediciones", description: "Forma un equipo, aprovecha sus habilidades y gana óbolos." }
+  expediciones: { title: "Expediciones", description: "Envía a tus criaturas de viaje. Vuelven pasado un tiempo con óbolos, cartas o sobres." }
 };
 
 let persisted;
 try { persisted = localStorage.getItem(SAVE_KEY); } catch { /* The current session still works. */ }
 let state = persisted ? loadGame(persisted) : createGame();
-let selected = persisted ? [] : preferredOrder.slice(0, 2);
+let selected = tutorialStep(state) === "forge" ? preferredOrder.slice(0, 2) : [];
 let chosenCopies = [];
 let latestFusion = null;
 let lastExpedition = null;
 let alchemySelection = [];
 let revealRunning = false;
 let revealVisible = false;
-let missionId = MISSIONS[0].id;
+let missionId = EXPEDITION_ROUTES[1].id;
 let team = [];
 let view = currentView();
 const nav = mountGameNavigation({ section:view,coins:state.coins,onSettings:showSettings,onWallet:showRules });
@@ -114,8 +118,41 @@ function currentView() {
 
 function intro(id) {
   const page = pages[id];
-  return `<div class="page-intro"><div class="eyebrow"><i aria-hidden="true">✧</i> ${id === "forja" ? "El laboratorio" : "Quimeraria"}</div>
-    <h1>${page.title}</h1><p>${page.description}</p></div>`;
+  const lab = id === "forja" || id === "alquimia";
+  const aberrations = Object.entries(state.inventory).reduce((sum, [cardId, count]) => sum + (getCard(cardId, state)?.category === "aberration" ? count : 0), 0);
+  const essences = Object.keys(state.essences ?? {}).length;
+  const switcher = lab ? `<nav class="lab-switch" aria-label="Laboratorio">
+      <a href="#forja" ${id === "forja" ? 'aria-current="page"' : ""}><span aria-hidden="true">✦</span> Forja</a>
+      <a href="#alquimia" ${id === "alquimia" ? 'aria-current="page"' : ""}><span aria-hidden="true">⚗︎</span> Alquimia${aberrations + essences ? ` <b class="lab-badge">${aberrations + essences}</b>` : ""} <span aria-hidden="true">→</span></a>
+    </nav>` : "";
+  return `${tutorialBanner(id)}<div class="page-intro"><div class="eyebrow"><i aria-hidden="true">✧</i> ${lab ? "El laboratorio" : "Quimeraria"}</div>
+    <h1>${page.title}</h1><p>${page.description}</p>${switcher}</div>`;
+}
+
+function tutorialBanner(id) {
+  const step = tutorialStep(state);
+  if (id === "sobres" && state.pendingPack && !shop.away) return "";
+  const skip = '<button type="button" class="button button--quiet" data-action="tutorial-skip">Saltar tutorial</button>';
+  const box = (index, title, body, action = "") => `<aside class="tutorial-banner" aria-label="Tutorial"><span class="tutorial-step">Paso ${index} de 3</span>
+    <div><strong>${title}</strong><p>${body}</p></div><div class="tutorial-actions">${action}${skip}</div></aside>`;
+  if (step === "forge") return id === "forja"
+    ? box(1, "Tu primera fusión", "Te regalamos un Alquimista y un Lobo extra, y ya están en la mesa. Pulsa <b>Fusionar cartas</b>: en el tutorial la fusión siempre sale bien.")
+    : box(1, "Tu primera fusión", "Vuelve a la Forja para combinar el Alquimista y el Lobo.", '<a class="button button--primary" href="#forja">Ir a la Forja</a>');
+  if (step === "shop") return id === "sobres"
+    ? box(2, "Tu primer sobre", "Con los óbolos que te quedan alcanza para el <b>Sobre del Explorador</b>. Elígelo y confirma la compra.")
+    : box(2, "Tu primer sobre", "Los sobres traen cartas base para nuevas fusiones. Tienes óbolos para el más barato.", '<a class="button button--primary" href="#sobres">Ir a Sobres</a>');
+  if (step === "expedition") return id === "expediciones"
+    ? box(3, "Tu primera expedición", "Elige una ruta y dos criaturas. Volverán pasado un tiempo con óbolos y, a veces, cartas o sobres.")
+    : box(3, "Tu primera expedición", "Las expediciones te dan óbolos mientras haces otras cosas.", '<a class="button button--primary" href="#expediciones">Ir a Expediciones</a>');
+  return "";
+}
+
+function showWelcome() {
+  showModal("Bienvenido a Quimeraria", `<p>Quimeraria es un juego de fusión de cartas: combinas personas, animales, especies extintas, criaturas míticas y dioses para descubrir quimeras nuevas.</p>
+    <p>El tutorial dura tres pasos: tu primera fusión, tu primer sobre y tu primera expedición. Te regala un <b>Alquimista</b> y un <b>Lobo</b> extra para que fusionar no reduzca tu colección.</p>
+    <p>Si lo saltas conservas los ${state.coins} óbolos iniciales, suficientes para tu primer sobre.</p>
+    <div class="modal-actions"><button class="button" data-action="tutorial-skip">Saltar</button>
+    <button class="button button--primary" data-action="tutorial-start">Empezar tutorial</button></div>`);
 }
 
 function photo(portrait, extra = "", loading = "lazy") {
@@ -133,7 +170,8 @@ function paintDeferredPortrait(target) {
   const card = getCard(id, state);
   if (!card) return;
   const portrait = getPortrait(card, state);
-  target.innerHTML = photo(portrait);
+  const wound = Number(target.closest(".card")?.dataset.wound ?? 0);
+  target.innerHTML = conditionArt(photo(portrait), wound ? { wound } : null);
   target.removeAttribute("data-deferred-portrait");
   target.closest(".card")?.classList.toggle("card--fallback", !portrait.src);
 }
@@ -161,38 +199,67 @@ function traits(card) {
   return (card.traits ?? []).map(id => `<span>${escape(TRAITS[id]?.name)}</span>`).join("");
 }
 
-function statList(card) {
-  if (!card.stats) return "";
-  return `<div class="result-stats">${Object.entries(STATS).map(([id, stat]) =>
-    `<div class="stat"><span class="stat-icon" aria-hidden="true">${icons[id]}</span><span class="stat-name">${stat.name}</span><strong>${card.stats[id]}</strong></div>`
-  ).join("")}</div>`;
+function combatStats(card) {
+  return isFunctional(card) ? getCreatureProfiles(card)?.combat.stats ?? null : null;
+}
+
+function powerOf(card) {
+  const stats = combatStats(card);
+  return stats ? Object.values(stats).reduce((sum, value) => sum + value, 0) : 0;
+}
+
+function statList(card, { compare = null } = {}) {
+  const stats = combatStats(card);
+  if (!stats) return "";
+  const parentStats = compare?.map(parent => combatStats(parent)).filter(Boolean) ?? [];
+  const best = id => parentStats.length ? Math.max(...parentStats.map(values => values[id])) : null;
+  return `<div class="result-stats result-stats--six">${Object.entries(COMBAT_STATS).map(([id, name]) => {
+    const reference = best(id);
+    const delta = reference === null ? "" : stats[id] - reference;
+    return `<div class="stat" title="${escape(STAT_HELP[id])}"><span class="stat-icon" aria-hidden="true">${STAT_ICONS[id]}</span><span class="stat-name">${name}</span><strong>${stats[id]}</strong>${delta !== "" && delta > 0 ? `<small class="stat-gain">+${delta}</small>` : ""}</div>`;
+  }).join("")}<div class="stat stat--power"><span class="stat-icon" aria-hidden="true">◆</span><span class="stat-name">Poder total</span><strong>${powerOf(card)}</strong>${parentStats.length ? `<small class="stat-gain">+${powerOf(card) - Math.max(...compare.map(powerOf))}</small>` : ""}</div></div>`;
 }
 
 function ability(card, showDescription = false) {
   const skill = ABILITIES[card.ability];
   if (!skill) return "";
-  return `<div class="ability"><span aria-hidden="true">✧</span><strong>${escape(skill.name)}</strong><span>+${skill.bonus} ${STATS[skill.stat].name}${showDescription ? ". " + escape(skill.description) : ""}</span></div>`;
+  return `<div class="ability"><span aria-hidden="true">❋</span><strong>${escape(skill.name)}</strong><span>+${abilityBonusPercent(skill)} % en expediciones de ${COMBAT_STATS[ABILITY_STAT[skill.stat]]}${showDescription ? ". " + escape(skill.description) : ""}</span></div>`;
 }
 
 function cardFace(card, options = {}) {
-  const { action, count, slot, compact, eager = false, picked = 0 } = options;
+  const { action, count, slot, compact, eager = false, picked = 0, condition = null } = options;
   const portrait = getPortrait(card, state, undefined, { defer: !slot && !eager });
   const finish = portraitFinish(portrait.level);
   const tag = action ? "button" : "div";
   const label = RARITIES[card.rarity]?.name ?? CATEGORIES[card.category].singular;
   const modifiers = [!portrait.src && !portrait.deferred && "card--fallback", (picked || slot) && "card--selected",
-    portrait.kind === "generated" && "card--generated", card.category === "aberration" && "card--aberration"].filter(Boolean).join(" ");
+    portrait.kind === "generated" && "card--generated", card.category === "aberration" && "card--aberration",
+    conditionClasses(condition?.record, condition?.busy)].filter(Boolean).join(" ");
+  const note = conditionNote(condition?.record, condition?.busy);
   const attributes = action ? `type="button" data-action="${action}" data-id="${escape(card.id)}"
     aria-label="${escape(card.name)}, ${label}${count ? `, ${count} copias` : ""}"${action === "choose" || action === "team" ? ` aria-pressed="${picked > 0}"` : ""}` : "";
-  return `<${tag} ${attributes} class="card ${modifiers}" data-portrait-level="${portrait.level}">
-    <span class="card-art" data-sigil="${sigils[card.category]}" aria-hidden="true"${portrait.deferred ? ` data-deferred-portrait="${escape(card.id)}"` : ""}>${photo(portrait, "", slot || eager ? "eager" : "lazy")}</span>
+  return `<${tag} ${attributes} class="card ${modifiers}" data-portrait-level="${portrait.level}"${conditionStyle(condition?.record)}${condition?.record?.wound ? ` data-wound="${condition.record.wound}"` : ""}>
+    <span class="card-art" data-sigil="${sigils[card.category]}" aria-hidden="true"${portrait.deferred ? ` data-deferred-portrait="${escape(card.id)}"` : ""}>${conditionArt(photo(portrait, "", slot || eager ? "eager" : "lazy"), condition?.record)}</span>
+    ${note ? `<span class="card-condition">${escape(note)}</span>` : ""}
     ${badge(card, "card-badge")}
     ${count || picked ? `<span class="card-count ${picked ? "card-pick" : ""}">${picked ? "✓" + (picked > 1 ? picked : "") : "×" + count}</span>` : ""}
     <span class="card-name">${escape(card.name)}</span>
     <span class="card-kind">${CATEGORIES[card.category].singular}${card.generation ? " · G" + card.generation : ""}${finish ? " · " + finish : ""}${card.category === "aberration" ? " · " + (FAILURE_FAMILIES[card.family] ?? FAILURE_FAMILIES.historical) : ""}</span>
     ${slot ? `<span class="card-tags">${traits(card)}</span>` : ""}
-    ${compact && card.stats ? `<span class="micro-stats">${Object.keys(STATS).map(id => `<span aria-label="${STATS[id].name}">${icons[id]}</span>${card.stats[id]}`).join("")}</span>` : ""}
+    ${compact && combatStats(card) ? `<span class="micro-stats" aria-label="Poder total ${powerOf(card)}">${Object.entries(combatStats(card)).map(([id, value]) => `<span title="${COMBAT_STATS[id]}"><i aria-hidden="true">${STAT_SHORT[id]}</i>${value}</span>`).join("")}</span>` : ""}
   </${tag}>`;
+}
+
+// Muestra el ejemplar que se usaría: el más sano de los disponibles. Si todos
+// están ocupados o fuera de combate, enseña ese estado.
+function cardCondition(cardId, exclude = new Set()) {
+  const copies = creatureCopies(state, cardId).filter(copy => !exclude.has(copy.id));
+  if (!copies.length) return null;
+  const free = bestCopy(state, cardId, exclude);
+  if (free) return { record: free.record, busy: "" };
+  const busy = copies.map(copy => occupationLabel(state, copy.id)).find(Boolean);
+  const records = copies.map(copy => healthFor(state, copy.id)).sort((a, b) => a.wound - b.wound || a.fatigue - b.fatigue);
+  return { record: records[0], busy: busy && records[0].wound < 3 ? busy : "" };
 }
 
 function ingredients(materials) {
@@ -205,10 +272,10 @@ function ingredients(materials) {
     const options = copies.map(({id},index)=>{
       const record = healthFor(state,id);
       const unavailable = occupied.has(id) || id===other;
-      return `<option value="${escape(id)}" ${id===picked ? "selected" : ""} ${unavailable ? "disabled" : ""}>Ejemplar ${index+1} · ${occupied.has(id) ? "En Arena" : conditionLabel(record)}</option>`;
+      return `<option value="${escape(id)}" ${id===picked ? "selected" : ""} ${unavailable ? "disabled" : ""}>Ejemplar ${index+1} · ${occupationLabel(state,id) || conditionLabel(record)}</option>`;
     }).join("");
     return `<div class="ingredient-col"><span class="ingredient-label">Material ${i === 0 ? "I" : "II"}</span>
-      <div class="ingredient-slot">${card ? cardFace(card, { slot: true }) +
+      <div class="ingredient-slot">${card ? cardFace(card, { slot: true, condition: (picked || materials?.[i]?.copyId) ? { record: healthFor(state, picked || materials[i].copyId), busy: "" } : null }) +
         `<button type="button" class="remove-slot" data-action="remove" data-id="${i}" aria-label="Quitar ${escape(card.name)}">×</button>`
         : `<button type="button" class="ingredient-empty" data-action="inventory"><strong aria-hidden="true">+</strong> Elegir carta</button>`}</div>
       ${copies.length ? `<label class="forge-copy">Ejemplar del material ${i+1}<select aria-label="Ejemplar del material ${i+1}" data-material-copy="${i}">
@@ -237,7 +304,8 @@ function renderResult() {
     <div class="result-top"><span class="result-label">✧ &nbsp; ${aberration ? "Fusión inestable" : "Fusión completada"}</span>${badge(card)}</div>
     ${finish ? `<div class="finish-label">Ilustración ${finish.toLowerCase()}</div>` : ""}
     <h2>${escape(card.name)}</h2><p class="result-description">${escape(card.description)}</p>
-    ${statList(card)}${ability(card)}
+    ${statList(card, { compare: aberration ? null : card.parents.map(id => getCard(id, state)).filter(Boolean) })}${ability(card)}
+    ${aberration ? "" : '<p class="stat-legend">En verde, lo que supera al mejor de sus progenitores.</p>'}
     <div class="result-links">
       <button type="button" class="explain" data-action="explain">Ver origen y rasgos</button>
       ${portrait.src ? '<button type="button" class="explain" data-action="portrait-result">Ver ilustración</button>' : ""}
@@ -345,7 +413,8 @@ function collectionGrid() {
   if (!items.length) return '<div class="empty">No hay cartas con estos filtros.</div>';
   const tile = ({ card, count }) => {
     const picked = view === "forja" ? selected.filter(id => id === card.id).length : 0;
-    return `<div class="card-tile">${cardFace(card, { action, count, compact: true, picked })}</div>`;
+    const condition = isFunctional(card) && count ? cardCondition(card.id) : null;
+    return `<div class="card-tile">${cardFace(card, { action, count, compact: true, picked, condition })}</div>`;
   };
   if (view !== "coleccion" || collectionGroup === "none") return items.map(tile).join("");
   return collectionGroups(items).map(group => `<section class="collection-group">
@@ -464,33 +533,74 @@ async function exposePack(button, id) {
   next?.focus({ preventScroll:true });
 }
 
+function expeditionScale() {
+  return devSettings().fastExpeditions ? EXPEDITION_RULES.devScale : 1;
+}
+
 function expeditionChoices() {
+  const route = expeditionRoute(missionId);
   return ordered(inventory().filter(({card})=>isFunctional(card) && normalize(card.name).includes(normalize(query))))
-    .map(({card,count})=>cardFace(card,{ action:"team",count,compact:true,picked:team.filter(id=>id===card.id).length }))
-    .join("") || '<div class="empty">No hay cartas con este filtro.</div>';
+    .map(({card,count})=>{
+      const picked = team.filter(id=>id===card.id).length;
+      return cardFace(card,{ action:"team",count,compact:true,picked,condition:cardCondition(card.id) });
+    }).join("") || '<div class="empty">No hay cartas con este filtro.</div>';
+}
+
+function activeExpeditions(now = Date.now()) {
+  const { active } = expeditionState(state);
+  if (!active.length) return "";
+  return `<section class="panel expedition-active" aria-labelledby="active-title">
+    <h2 id="active-title">En camino <span class="count">${active.length}/${EXPEDITION_RULES.maxActive}</span></h2>
+    <ul class="expedition-runs">${active.map(entry => {
+      const route = expeditionRoute(entry.routeId);
+      const done = now >= entry.endsAt;
+      const total = Math.max(1, entry.endsAt - entry.startedAt);
+      const progress = Math.min(1, (now - entry.startedAt) / total);
+      const names = entry.members.map(member => getCard(member.cardId, state)?.name ?? member.cardId);
+      return `<li class="expedition-run ${done ? "is-done" : ""}">
+        <div><strong>${escape(route.name)}</strong><span>${names.length ? escape(names.join(", ")) : "Recolector"} · ${escape(forecast(route.recommended ? entry.ratio : 1).label)}</span></div>
+        <div class="expedition-bar" role="progressbar" aria-label="Progreso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress * 100)}" data-start="${entry.startedAt}" data-end="${entry.endsAt}"><span style="width:${(progress * 100).toFixed(1)}%"></span></div>
+        <div class="expedition-run-actions">${done
+          ? `<button class="button button--primary" data-action="expedition-claim" data-id="${escape(entry.id)}">Recoger botín</button>`
+          : `<span class="expedition-timer" data-ends="${entry.endsAt}">${formatDuration(entry.endsAt - now)}</span>
+             <button class="button button--quiet" data-action="expedition-recall" data-id="${escape(entry.id)}">Hacer volver</button>`}</div>
+      </li>`;
+    }).join("")}</ul></section>`;
+}
+
+function routeRewards(route) {
+  const parts = [`${route.coins[0]}–${route.coins[1]} óbolos`];
+  if (route.card) parts.push(`${Math.round(route.card.chance * 100)} % de carta${route.card.category ? " " + CATEGORIES[route.card.category].singular.toLowerCase() : ""}`);
+  if (route.pack) parts.push(`${Math.round(route.pack.chance * 100)} % de sobre`);
+  return parts.join(" · ");
 }
 
 function renderExpeditions() {
-  const mission = MISSIONS.find(item => item.id === missionId);
-  const slots = getExpeditionSlots(state, mission.id);
-  const preview = previewExpedition(state, mission.id, team);
-  const result = preview.ok ? preview.result : null;
-  const summary = lastExpedition ? `<div class="message-box" role="status">${lastExpedition.success ? "Expedición completada" : "Obtuviste una recompensa parcial"}. +${lastExpedition.reward} óbolos${lastExpedition.firstClear ? ` (incluye +${lastExpedition.firstClear} por el primer logro)` : ""}.</div>` : "";
-  return `${intro("expediciones")}<div class="mission-layout">
-    <aside class="mission-list" aria-label="Elegir expedición">${MISSIONS.map(item => `<button class="mission-choice" type="button" data-action="mission" data-id="${item.id}" aria-pressed="${item.id === missionId}">
-      <strong>${escape(item.name)}</strong><span>${item.stat ? STATS[item.stat].name + " · " : ""}${getExpeditionSlots(state, item.id) || "Sin"} carta${getExpeditionSlots(state, item.id) === 1 ? "" : "s"} · ${item.reward} óbolos</span>
+  const route = expeditionRoute(missionId);
+  const preview = route.slots ? previewExpedition(state, route.id, team, getCard) : null;
+  const ready = route.slots === 0 || preview?.ok;
+  const scale = expeditionScale();
+  const summary = lastExpedition ? `<div class="message-box" role="status">${[].concat(lastExpedition).slice(0, 3).map(line => `<p>${escape(line)}</p>`).join("")}</div>` : "";
+  const full = expeditionState(state).active.length >= EXPEDITION_RULES.maxActive;
+  return `${intro("expediciones")}${summary}${activeExpeditions()}<div class="mission-layout">
+    <aside class="mission-list" aria-label="Elegir ruta">${EXPEDITION_ROUTES.map(item => `<button class="mission-choice" type="button" data-action="mission" data-id="${item.id}" aria-pressed="${item.id === missionId}">
+      <strong>${escape(item.name)}</strong><span>${formatDuration(item.minutes * 60000 * scale)} · ${item.slots ? item.slots + " cartas · " + escape(focusLabel(item)) : "Sin cartas"}</span>
     </button>`).join("")}</aside>
     <section class="panel mission-team" aria-labelledby="mission-title">
-      <div><h2 id="mission-title">${escape(mission.name)}</h2><p>${escape(mission.description)}</p></div>
-      <div class="mission-info"><span class="count">${mission.stat ? STATS[mission.stat].name + " · " : ""}Meta ${mission.threshold}</span>${mission.trait ? `<span class="count">${escape(TRAITS[mission.trait].name)} +${mission.traitBonus} al equipo</span>` : ""}</div>
-      ${summary}
-      <p>${slots === 0 ? "Recoge minerales por tu cuenta para recuperar óbolos y volver a comprar cartas." : `Forma un equipo de ${slots} carta${slots === 1 ? "" : "s"}. Tus cartas regresan al terminar.`}</p>
+      <div><h2 id="mission-title">${escape(route.name)}</h2><p>${escape(route.description)}</p></div>
+      <div class="mission-info">
+        <span class="count">Duración ${formatDuration(route.minutes * 60000 * scale)}</span>
+        ${route.focus ? `<span class="count">Atributo: ${escape(focusLabel(route))}</span><span class="count">Poder recomendado ${route.recommended}</span>` : ""}
+        ${route.trait ? `<span class="count">${escape(traitLabel(route))} +${Math.round(EXPEDITION_RULES.traitBonus * 100)} %</span>` : ""}
+        <span class="count">Botín: ${escape(routeRewards(route))}</span>
+      </div>
+      ${route.slots ? `<p>Elige ${route.slots} cartas. Cuenta su ${escape(focusLabel(route).toLowerCase())}; las heridas y la fatiga la reducen. Al volver, el equipo regresa cansado.</p>
       ${sortControls("expedition")}<input type="search" id="expedition-search" class="search" aria-label="Buscar criatura para expedición" placeholder="Buscar criatura" value="${escape(query)}">
-      <div class="card-grid" id="expedition-cards">${expeditionChoices()}</div>
+      <div class="card-grid" id="expedition-cards">${expeditionChoices()}</div>` : '<p>El recolector sale solo. Es una forma segura de conseguir óbolos aunque no te queden criaturas disponibles.</p>'}
       <div class="mission-controls">
-        <span class="mission-progress">${result ? `Puntuación ${result.score}/${result.threshold} · ${result.success ? "Éxito previsto" : "Recompensa parcial"} · +${result.reward} óbolos` : `Equipo ${team.length}/${slots}`}</span>
-        ${result ? '<button class="button" data-action="mission-info">Ver cálculo</button>' : ""}
-        <button class="button button--primary" data-action="run" ${result ? "" : "disabled"}>Iniciar expedición</button>
+        <span class="mission-progress">${route.slots ? preview?.ok ? `Poder ${preview.power}/${route.recommended} · ${escape(preview.forecast.label)}` : `Equipo ${team.length}/${route.slots}${preview && !preview.ok && team.length === route.slots ? " · " + escape(preview.error) : ""}` : "Listo para salir"}</span>
+        ${preview?.ok ? '<button class="button" data-action="mission-info">Ver cálculo</button>' : ""}
+        <button class="button button--primary" data-action="run" ${ready && !full ? "" : "disabled"}>${full ? "Todos los equipos están fuera" : "Enviar expedición"}</button>
       </div>
     </section></div>`;
 }
@@ -504,7 +614,7 @@ function render(focus) {
   if (view === "forja") app.innerHTML = renderForge();
   if (view === "coleccion") app.innerHTML = intro(view) + renderInventory();
   if (view === "sobres") {
-    app.innerHTML = renderShop();
+    app.innerHTML = tutorialBanner("sobres") + renderShop();
     animatePendingPack();
   }
   if (view === "expediciones") app.innerHTML = renderExpeditions();
@@ -530,13 +640,14 @@ function showModal(title, body) {
 function showRules() {
   showModal("Cómo jugar", `<p>Empiezas con ${Object.keys(createGame().inventory).length} cartas y ${ECONOMY.startingCoins} óbolos.</p>
     <ul>
-      <li><strong>Forja.</strong> Combina dos cartas y descubre el resultado tras confirmar. La forja consume óbolos y una copia de cada material.</li>
-      <li><strong>Alquimia.</strong> Una fusión fallida produce una aberración. Reúne las aberraciones indicadas en Alquimia y conviértelas en una esencia que fusiona dos de sus progenitores al azar.</li>
-      <li><strong>Afinidad.</strong> Suma puntos por orígenes distintos, especialidades complementarias o rasgos emparentados. Dos puntos pueden elevar la rareza media. Algunos pares tienen una fórmula propia.</li>
-      <li><strong>Variantes.</strong> Una misma pareja puede originar criaturas distintas. Volver a obtener la misma variante mejora su retrato cuando tiene versiones refinada y magistral.</li>
-      <li><strong>Linajes.</strong> Puedes fusionar dos copias de la misma carta, o cruzar quimeras con materiales de linajes distintos. Las quimeras pueden alcanzar la generación ${MAX_GENERATION}.</li>
-      <li><strong>Expediciones.</strong> La puntuación combina el atributo de la misión, habilidades y afinidad con el terreno. La Senda siempre te permite ganar óbolos con una carta.</li>
-      <li><strong>Sobres.</strong> Cada tipo tiene sus probabilidades y su propia garantía. Los óbolos se consiguen jugando.</li>
+      <li><strong>Forja.</strong> Combina dos cartas. Gasta óbolos y una copia de cada material. Una quimera exitosa siempre supera a sus progenitores en poder total y en sus dos atributos fuertes.</li>
+      <li><strong>Alquimia.</strong> Está dentro de la Forja. Una fusión fallida deja una aberración; reúne ${ALCHEMY.aberrationsPerEssence} para crear una esencia que recupera a sus progenitores.</li>
+      <li><strong>Atributos.</strong> Todas las cartas usan los mismos seis: Vitalidad, Fuerza, Defensa, Agilidad, Magia y Resistencia. Sirven en la Arena y en las expediciones.</li>
+      <li><strong>Variantes.</strong> Una misma pareja puede originar criaturas distintas. Repetir una variante mejora su retrato cuando tiene versiones refinada y magistral.</li>
+      <li><strong>Linajes.</strong> Puedes fusionar dos copias de la misma carta o cruzar quimeras de linajes distintos, hasta la generación ${MAX_GENERATION}.</li>
+      <li><strong>Expediciones.</strong> Envía cartas durante minutos u horas. Cada ruta pide un atributo y vuelve con óbolos, a veces con cartas o sobres. La Senda del recolector no necesita cartas.</li>
+      <li><strong>Heridas.</strong> La Arena y las expediciones cansan y hieren. Una carta agrietada rinde menos; una carta partida está fuera de combate. Se recuperan solas con el tiempo o puedes curarlas desde su ficha.</li>
+      <li><strong>Sobres.</strong> Cada tipo tiene sus probabilidades y su propia garantía.</li>
     </ul>`);
 }
 
@@ -637,9 +748,9 @@ function showCard(id) {
     <p>${count ? `${count} ${count === 1 ? "copia" : "copias"} en el inventario.` : "Sin copias en el inventario."}</p>
     ${aberrant ? renderAberrationDetails({ state, card }) : card.parents.length ? `<p>Materiales · ${escape(cardNames(card.parents).join(" + "))}</p>` : ""}</div></div>
     ${aberrant ? "" : creatureProfile(card, portrait, count)}
-    ${health.length ? `<details class="creature-profile" open><summary>Salud de los ejemplares (${health.length})</summary>
-      <label class="forge-copy">Ejemplar <select id="card-health-copy" data-card="${escape(id)}">${health.map(({id},index)=>`<option value="${escape(id)}">Ejemplar ${index+1} · ${conditionLabel(healthFor(state,id))}</option>`).join("")}</select></label>
-      <div id="card-health-details">${healthDetails(healthFor(state,health[0].id),healthSummary(healthFor(state,health[0].id),occupied.has(health[0].id)),getCreatureProfiles(card).combat.stats,{ link:health[0].id })}</div>
+    ${health.length ? `<details class="creature-profile" open><summary>Estado de los ejemplares (${health.length})</summary>
+      <label class="forge-copy">Ejemplar <select id="card-health-copy" data-card="${escape(id)}">${health.map(({id},index)=>`<option value="${escape(id)}">Ejemplar ${index+1} · ${occupationLabel(state,id) || conditionLabel(healthFor(state,id))}</option>`).join("")}</select></label>
+      <div id="card-health-details">${healthDetails(healthFor(state,health[0].id),healthSummary(healthFor(state,health[0].id),occupied.has(health[0].id)),getCreatureProfiles(card).combat.stats,{ heal:health[0].id })}</div>
     </details>` : ""}
     ${copies.length ? `<details class="creature-profile"><summary>Ejemplares de sobres (${copies.length})</summary>
       <ul class="pack-instance-list">${copies.map(copy => `<li>${escape(copy.id)} · ${escape(packDefinition(copy.packId).name)}</li>`).join("")}</ul></details>` : ""}
@@ -651,13 +762,13 @@ function showCard(id) {
 }
 
 function showMissionCalculation() {
-  const preview = previewExpedition(state, missionId, team);
+  const preview = previewExpedition(state, missionId, team, getCard);
   if (!preview.ok) return;
-  const { result, mission } = preview;
-  showModal("Cálculo de la expedición", `<p>${escape(mission.name)} · ${result.score}/${result.threshold}</p>
-    <ul>${result.lines.map(line => `<li><strong>${escape(line.name)}</strong> · ${line.base} puntos${line.bonus ? ` + ${line.bonus} por ${escape(line.ability)}` : ""}</li>`).join("")}
-    ${result.traitBonus ? `<li>+${result.traitBonus} por ${escape(TRAITS[mission.trait].name)}.</li>` : ""}</ul>
-    <p>Recompensa de ${result.reward} óbolos${result.firstClear ? ` con ${result.firstClear} de primer logro` : ""}.</p>`);
+  const { route } = preview;
+  showModal("Cálculo de la expedición", `<p>${escape(route.name)} · Poder ${preview.power}/${route.recommended}</p>
+    <ul>${preview.members.map(member => `<li><strong>${escape(member.card.name)}</strong> · ${Math.round(member.power)} de ${escape(focusLabel(route).toLowerCase())}${member.record.wound || member.record.fatigue >= 25 ? " (reducida por su estado)" : ""}</li>`).join("")}
+    ${preview.hasTrait ? `<li>+${Math.round(EXPEDITION_RULES.traitBonus * 100)} % por ${escape(traitLabel(route))}.</li>` : ""}</ul>
+    <p>${escape(preview.forecast.label)}. Con poder suficiente el botín crece hasta un 30 %; por debajo del 70 % alguna carta puede volver herida.</p>`);
 }
 
 function choose(id) {
@@ -685,7 +796,7 @@ function choose(id) {
 
 function teamPick(id) {
   const copies = team.filter(item => item === id).length;
-  const slots = getExpeditionSlots(state, missionId);
+  const slots = expeditionRoute(missionId).slots;
   if (slots === 0 || !isFunctional(getCard(id, state))) return;
   if (copies >= state.inventory[id]) team.splice(team.lastIndexOf(id), 1);
   else if (team.length < slots) team.push(id);
@@ -839,6 +950,24 @@ document.addEventListener("click", async event => {
   const focus = { action, id };
   switch (action) {
     case "rules": showRules(); break;
+    case "tutorial-start": {
+      modal.close();
+      const outcome = await transact(game => startTutorial(game));
+      if (outcome.ok) {
+        selected = Object.keys(TUTORIAL_GIFT);
+        chosenCopies = [];
+        location.hash = "forja";
+        changeView();
+        render();
+      }
+      break;
+    }
+    case "tutorial-skip":
+      modal.close();
+      await transact(game => skipTutorial(game));
+      if (!persisted) selected = [];
+      render();
+      break;
     case "settings": showSettings(); break;
     case "animation-mode":
       await transact(game => setAnimationMode(game, id));
@@ -860,6 +989,12 @@ document.addEventListener("click", async event => {
       break;
     }
     case "detail": showCard(id); break;
+    case "heal-copy": {
+      const cardId = modal.querySelector("#card-health-copy")?.dataset.card;
+      const outcome = await transact(game => healCopies(game, [id]), result => showToast(`Ejemplar curado por ${result.cost} óbolos.`));
+      if (outcome.ok && cardId) showCard(cardId);
+      break;
+    }
     case "mission-info": showMissionCalculation(); break;
     case "choose":
       choose(id);
@@ -959,6 +1094,7 @@ document.addEventListener("click", async event => {
           shopSound.play("shield");
           showToast("Compra guardada. Los sobres siguen sellados.");
         },{ durable:true });
+      if (outcome.ok) await transact(game => advanceTutorial(game, "shop", "expedition"));
       if (outcome.ok) focusShop("pack-vault");
       else modal.close();
       break;
@@ -1040,12 +1176,30 @@ document.addEventListener("click", async event => {
       render(focus);
       break;
     case "run": {
-      const expedition = missionId;
+      const routeId = missionId;
       const cards = team.slice();
-      await transact(game => runExpedition(game, expedition, cards), outcome => { lastExpedition = outcome.result; });
-      document.querySelector('[data-action="run"]')?.focus({ preventScroll: true });
+      const outcome = await transact(game => startExpedition(game, routeId, cards, getCard, { scale: expeditionScale() }), () => {
+        team = [];
+        lastExpedition = `${expeditionRoute(routeId).name}: el equipo ya salió.`;
+      });
+      if (outcome.ok) await transact(game => advanceTutorial(game, "expedition", "done"));
       break;
     }
+    case "expedition-claim": {
+      const outcome = await transact(game => claimExpedition(game, id, getCard), result => {
+        const { outcome: loot } = result;
+        const parts = [`+${loot.coins} óbolos${loot.firstClear ? ` (incluye ${loot.firstClear} por la primera vez)` : ""}`];
+        if (loot.card) parts.push(`una carta nueva: ${getCard(loot.card, state)?.name ?? loot.card}`);
+        if (loot.pack) parts.push("un Sobre del Explorador sellado (está en Sobres)");
+        if (loot.injuries.length) parts.push(`${loot.injuries.join(", ")} volvió herida`);
+        lastExpedition = [`${loot.route.name}: ${parts.join(" · ")}.`, ...[].concat(lastExpedition ?? []).filter(line => !line.endsWith("ya salió."))];
+      });
+      if (outcome.ok) window.scrollTo({ top: 0, behavior: "smooth" });
+      break;
+    }
+    case "expedition-recall":
+      await transact(game => recallExpedition(game, id), () => { lastExpedition = "El equipo volvió sin botín."; });
+      break;
   }
 });
 
@@ -1067,7 +1221,7 @@ modal.addEventListener("change",event=>{
   const record = healthFor(state,field.value);
   const status = healthSummary(record,activeCopies(state).has(field.value));
   modal.querySelector("#card-health-details").innerHTML = healthDetails(record,status,
-    getCreatureProfiles(getCard(field.dataset.card,state)).combat.stats,{ link:field.value });
+    getCreatureProfiles(getCard(field.dataset.card,state)).combat.stats,{ heal:field.value });
 });
 
 app.addEventListener("change", event => {
@@ -1128,9 +1282,30 @@ window.addEventListener("storage", event => {
   else render();
 });
 
+setInterval(() => {
+  if (view !== "expediciones" || modal.open) return;
+  const now = Date.now();
+  let finished = false;
+  for (const bar of app.querySelectorAll(".expedition-bar[data-start]")) {
+    const start = Number(bar.dataset.start), end = Number(bar.dataset.end);
+    const progress = Math.min(1, (now - start) / Math.max(1, end - start));
+    bar.firstElementChild.style.width = (progress * 100).toFixed(1) + "%";
+    bar.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+  }
+  for (const timer of app.querySelectorAll("[data-ends]")) {
+    const left = Number(timer.dataset.ends) - now;
+    if (left <= 0) finished = true;
+    else timer.textContent = formatDuration(left);
+  }
+  if (finished) render();
+}, 1000);
+
 if (state.pendingReveal) {
   app.innerHTML = `${intro("forja")}<section class="result result-mystery" aria-label="Resultado oculto">
     <div class="mystery-card" aria-hidden="true"><span>?</span></div><span class="mystery-label">Revelación pendiente</span>
   </section>`;
   void revealPending();
-} else render();
+} else {
+  render();
+  if (tutorialStep(state) === "welcome") showWelcome();
+}

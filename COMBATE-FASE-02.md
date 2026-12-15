@@ -1,5 +1,7 @@
 # Quimeraria · Ritmo y presentación del combate
 
+> **Nota:** el campo de entrenamiento se retiró del juego. La Arena conserva el motor de combate descrito aquí; este documento queda como registro histórico.
+
 La Fase 02 parte de `f83025e`, la integración del campo de entrenamiento en `main`. El acceso sigue siendo **Entrenamiento**. Para probar la rama localmente, ejecuta `python3 -m http.server 8000 --directory docs` y abre `http://localhost:8000/training.html`.
 
 ## Qué hacía esperar

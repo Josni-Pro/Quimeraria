@@ -2,10 +2,11 @@ import { setAnimationMode } from "./engine.js";
 import { commitGame, presentationPreferences, PRESENTATION_KEY, readGame } from "./save-store.js";
 
 export const GAME_SECTIONS = [
-  ["forja","Forja","✦"], ["alquimia","Alquimia","⚗︎"], ["coleccion","Colección","▤"], ["sobres","Sobres","◈"],
-  ["expediciones","Expediciones","⌖"], ["entrenamiento","Entrenamiento","✧","training.html"],
-  ["arena","Arena","◇","arena.html"], ["santuario","Santuario","✚","sanctuary.html"]
+  ["forja","Forja","✦"], ["coleccion","Colección","▤"], ["sobres","Sobres","▣"],
+  ["expediciones","Expediciones","⚑"], ["arena","Arena","⚔","arena.html"]
 ];
+// Alquimia vive dentro de la Forja y marca la misma pestaña.
+const SECTION_ALIASES = { alquimia:"forja" };
 const number = new Intl.NumberFormat("es-MX");
 
 function openPreferences(onSaved) {
@@ -79,7 +80,8 @@ export function mountGameNavigation({ section,coins,onSettings,onSaved,onWallet 
   });
   header.querySelector("#game-nav-settings-button").addEventListener("click",onSettings ?? (()=>openPreferences(onSaved)));
   if (onWallet) wallet.addEventListener("click",onWallet);
-  function update(id,balance) {
+  function update(section,balance) {
+    const id = SECTION_ALIASES[section] ?? section;
     for (const link of links) {
       if (link.dataset.section===id) link.setAttribute("aria-current","page");
       else link.removeAttribute("aria-current");

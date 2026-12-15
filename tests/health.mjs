@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import { advanceArena, arenaOffers, beginArena, withdrawArena } from "../docs/arena.js";
 import { ARENA_RULES } from "../docs/arena-config.js";
 import { chooseMaterials, creatureCopies, removeInstances } from "../docs/creature-instances.js";
-import { getCard, createGame, fuseCards, loadGame, previewFusion, serializeGame } from "../docs/engine.js";
+import { getCard, createGame, fuseCards, loadGame, previewFusion, SAVE_VERSION, serializeGame } from "../docs/engine.js";
+import { claimExpedition, startExpedition } from "../docs/expeditions.js";
 import { GAME_SECTIONS } from "../docs/game-nav.js";
-import { arenaExposure, effectiveStats, HEALTHY, healthFor, healthSummary, normalizeHealth, rollWound, woundFamily } from "../docs/health.js";
-import { applyRecovery, assignSpecialist, quoteRecovery, recoveryInventory, specialistSkills, treatmentStaff } from "../docs/recovery.js";
+import { arenaExposure, effectiveStats, healCopies, healCost, HEALTHY, healthFor, healthSummary, normalizeHealth, REST_RULES, restedHealth, rollWound, woundFamily } from "../docs/health.js";
 import { trainingRoster, trainingOpponent } from "../docs/combat/roster.js";
 import { startCombat } from "../docs/combat/engine.js";
 import { finishCombat } from "../docs/combat/bots.js";
@@ -24,9 +24,9 @@ test("La migración v6 conserva identificadores y crea estados sanos separados p
   const initial = { ...gameWith(),version:6,baseCopies:{lobo:[{id:"base-copy-19",packId:"explorador",sequence:19}]} };
   delete initial.health;
   const migrated = loadGame(JSON.stringify(initial));
-  assert.equal(migrated.version,7);
+  assert.equal(migrated.version,SAVE_VERSION);
   assert.deepEqual(creatureCopies(migrated,"lobo").map(row=>row.id),["base-copy-19",copy("lobo"),copy("lobo",1)]);
-  for (const row of recoveryInventory(migrated)) assert.deepEqual(row.health,HEALTHY);
+  for (const id of Object.keys(migrated.inventory)) for (const row of creatureCopies(migrated,id)) assert.deepEqual(healthFor(migrated,row.id),HEALTHY);
   const damaged = reload({ ...migrated,health:{ [copy("lobo",1)]:{fatigue:43,wound:1,family:"bio"},unknown:{fatigue:60} } });
   assert.deepEqual(healthFor(damaged,copy("lobo")),HEALTHY);
   assert.equal(healthFor(damaged,copy("lobo",1)).fatigue,43);
@@ -63,7 +63,8 @@ test("Límites, umbrales, atributos originales y bloqueos se aplican de forma in
   assert.ok(healthSummary(normalizeHealth({fatigue:99})).available);
   assert.equal(healthSummary(normalizeHealth({fatigue:100})).blocked,"Agotada");
   assert.equal(healthSummary(normalizeHealth({wound:3})).blocked,"Herida grave");
-  assert.equal(healthSummary(HEALTHY,true).blocked,"Ocupada en Arena");
+  assert.equal(healthSummary(HEALTHY,true).blocked,"Ocupada");
+  assert.equal(healthSummary(HEALTHY,"En Arena").blocked,"En Arena");
 });
 
 test("Exposición, incapacidad, regeneración y protección afectan fatiga y heridas reproducibles",()=>{
@@ -93,7 +94,8 @@ test("La Arena liquida consecuencias y recompensas una vez y conserva todas las 
   const match = ok(begin(initial));
   const turn = ok(advanceArena(match.state,match.active.id,1,[]));
   const resumed = reload(turn.state);
-  assert.deepEqual(resumed.health,initial.health);
+  const plain = health => Object.fromEntries(Object.entries(health ?? {}).map(([id,{ at,...record }])=>[id,record]));
+  assert.deepEqual(plain(resumed.health),plain(initial.health));
   const settled = ok(advanceArena(resumed,match.active.id,2,[],true));
   assert.equal(settled.receipt.health.length,3);
   assert.notEqual(new Set(settled.receipt.health.map(row=>row.after.fatigue)).size,1);
@@ -131,65 +133,42 @@ test("La Arena excluye gravedad y agotamiento. El entrenamiento usa atributos or
   const arenaLobo = trainingRoster(occupied,ARENA_RULES)[0].copies[0];
   assert.ok(lobo.profile.stats.agility>arenaLobo.profile.stats.agility);
   assert.ok(lobo.profile.maxHp>arenaLobo.profile.maxHp);
-  assert.equal(roster[0].copies[1].condition.blocked,"Ocupada en Arena");
+  assert.equal(roster[0].copies[1].condition.blocked,"En Arena");
   const mock = ok(startCombat([lobo,roster[0].copies[1],null,null,null,null],trainingOpponent("watch","beginner",2),{seed:42}));
   assert.ok(finishCombat(mock.state,"beginner").result);
-  assert.deepEqual(occupied.health,health);
+  assert.deepEqual(Object.fromEntries(Object.entries(occupied.health).map(([id,{ at,...record }])=>[id,record])),health);
 });
 
-test("La recuperación conjunta gratuita limpia estados graves sin saldo y excluye a quien combate",()=>{
-  const game = gameWith({ [copy("lobo")]:{fatigue:20,wound:1,family:"bio"},[copy("mamut",1)]:{fatigue:100,wound:3,family:"bio"} });
-  const active = ok(begin(game)).state;
-  const {state,quote}=ok(applyRecovery({...active,coins:0},[copy("lobo"),copy("lobo",1),copy("mamut",1)]));
-  assert.equal(quote.rows.length,1);
-  assert.equal(quote.skipped,2);
-  assert.equal(quote.price,0);
-  assert.deepEqual(healthFor(state,copy("mamut",1)),HEALTHY);
-  assert.equal(healthFor(state,copy("lobo")).fatigue,20);
-  assert.deepEqual(state.arena.active.player,active.arena.active.player);
-  assert.deepEqual(reload(state).inventory,state.inventory);
+test("Las criaturas se recuperan solas con el tiempo y curar al instante cuesta óbolos",()=>{
+  const at = 1_000_000;
+  const record = normalizeHealth({ fatigue:80,wound:3,family:"bio",at });
+  assert.equal(restedHealth(record,at).wound,3);
+  assert.equal(restedHealth(record,at+REST_RULES.minutesPerWound*60000).wound,2);
+  assert.equal(restedHealth(record,at+10*60000).fatigue,80-10*REST_RULES.fatiguePerMinute);
+  assert.deepEqual(restedHealth(record,at+4*60*60000),{ fatigue:0,wound:0,family:null,at });
+  const game = gameWith({ [copy("lobo")]:{ fatigue:40,wound:2,family:"bio",at:Date.now() } });
+  const cost = healCost(healthFor(game,copy("lobo")));
+  assert.ok(cost > 0);
+  assert.ok(!healCopies({ ...game,coins:cost-1 },[copy("lobo")]).ok);
+  const healed = ok(healCopies(game,[copy("lobo")]));
+  assert.equal(healed.state.coins,game.coins-cost);
+  assert.deepEqual(healthFor(healed.state,copy("lobo")),HEALTHY);
+  assert.ok(!healCopies(healed.state,[copy("lobo")]).ok);
 });
 
-test("Medicina y logística dependen de capacidades. Un especialista ocupa una plaza y puede sustituirse",()=>{
-  const med = copy("medica");
-  const {state}=ok(assignSpecialist(gameWith(),"enfermeria",med));
-  assert.ok(specialistSkills(getCard("medica")).some(skill=>skill.area==="enfermeria"));
-  assert.ok(!specialistSkills(getCard("ajolote")).some(skill=>skill.area==="enfermeria"));
-  assert.ok(specialistSkills(getCard("fenix")).some(skill=>skill.area==="enfermeria"));
-  assert.ok(specialistSkills(getCard("herrera")).some(skill=>skill.area==="taller"));
-  assert.ok(specialistSkills(getCard("alquimista")).some(skill=>skill.area==="arcana"));
-  assert.ok(!assignSpecialist(state,"enfermeria",med).ok);
-  const second = ok(assignSpecialist(state,"enfermeria",copy("alquimista"))).state;
-  assert.ok(!assignSpecialist(second,"arcana",copy("alquimista")).ok);
-  assert.ok(!assignSpecialist(second,"enfermeria",copy("medica",1)).ok);
-  const replaced=ok(assignSpecialist(ok(assignSpecialist(second,"enfermeria",med,true)).state,"enfermeria",copy("medica",1))).state;
-  const saved = reload(replaced);
-  assert.deepEqual(saved.specialists.enfermeria,[copy("alquimista"),copy("medica",1)]);
-  assert.equal(treatmentStaff(saved,"enfermeria",recoveryInventory(saved)).length,2);
-});
-
-test("El tratamiento de pago cotiza compatibilidad, descuento y saldo, y solo confirma una vez",()=>{
-  const id=copy("lobo");
-  const injured=gameWith({[id]:{fatigue:78,wound:2,family:"bio"}});
-  const setup={area:"enfermeria",type:"restore"};
-  assert.ok(!quoteRecovery(injured,[id],{...setup,area:"arcana"}).ok);
-  const plain=ok(quoteRecovery(injured,[id],setup));
-  const helped=ok(assignSpecialist(injured,"enfermeria",copy("medica"))).state;
-  const quote=ok(quoteRecovery(helped,[id],setup));
-  assert.ok(quote.price<plain.price && quote.saving>0);
-  assert.ok(!applyRecovery({...helped,coins:0},[id],setup).ok);
-  const expected={revision:quote.revision,price:quote.price,count:quote.rows.length,balance:helped.coins};
-  const outcome=ok(applyRecovery(helped,[id],setup,expected));
-  assert.equal(outcome.state.coins,helped.coins-quote.price);
-  assert.equal(healthFor(outcome.state,id).wound,0);
-  assert.ok(healthFor(outcome.state,id).reserve>0);
-  assert.ok(!applyRecovery(reload(outcome.state),[id],setup,expected).ok);
-  const free=ok(applyRecovery(outcome.state,[id])).state;
-  assert.equal(healthFor(free,id).fatigue,0);
-  assert.ok(healthFor(free,id).reserve>0);
-  const match=ok(begin(free));
-  const closed=ok(advanceArena(match.state,match.active.id,1,[],true));
-  assert.equal(healthFor(closed.state,id).reserve,undefined);
+test("Una carta de expedición no puede fusionarse ni ir a la Arena y vuelve cansada",()=>{
+  const game = gameWith();
+  const trip = ok(startExpedition(game,"puente",["mamut","mamut"],getCard,{ now:0,seed:3 }));
+  const away = trip.entry.members.map(member=>member.copyId);
+  assert.deepEqual(away,[copy("mamut"),copy("mamut",1)]);
+  assert.ok(!previewFusion(trip.state,"mamut","lobo").ok);
+  assert.ok(!begin(trip.state,[copy("lobo"),copy("mamut"),null,null,null,null]).ok);
+  assert.ok(!claimExpedition(trip.state,trip.entry.id,getCard,{ now:trip.entry.endsAt-1 }).ok);
+  const back = ok(claimExpedition(trip.state,trip.entry.id,getCard,{ now:trip.entry.endsAt }));
+  assert.ok(back.state.coins > game.coins);
+  for (const id of away) assert.ok(back.state.health[id].fatigue > 0);
+  assert.ok(previewFusion(back.state,"mamut","lobo").ok);
+  assert.deepEqual(reload(trip.state).expeditions,trip.state.expeditions);
 });
 
 test("La Forja consume la instancia herida exacta, preserva otras copias y rechaza a quien está en Arena",()=>{
@@ -206,9 +185,9 @@ test("La Forja consume la instancia herida exacta, preserva otras copias y recha
   assert.deepEqual(healthFor(achieved.state,creatureCopies(achieved.state,achieved.card.id)[0].id),HEALTHY);
 });
 
-test("Las páginas principales montan las mismas ocho rutas con la misma cabecera",()=>{
-  assert.deepEqual(GAME_SECTIONS.map(([id])=>id),["forja","alquimia","coleccion","sobres","expediciones","entrenamiento","arena","santuario"]);
-  for (const file of ["index","training","arena","sanctuary"]) {
+test("Las páginas principales montan las mismas cinco secciones con la misma cabecera",()=>{
+  assert.deepEqual(GAME_SECTIONS.map(([id])=>id),["forja","coleccion","sobres","expediciones","arena"]);
+  for (const file of ["index","arena"]) {
     const html=readFileSync(new URL(`../docs/${file}.html`,import.meta.url),"utf8");
     assert.match(html,/<header id="game-nav"><\/header>/);
     assert.match(html,/href="\.\/game-nav\.css"/);

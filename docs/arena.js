@@ -98,7 +98,7 @@ export function validateArenaTeam(slots, offer, available) {
   const ruled = validateFormation(slots,{ ...ARENA_RULES,budget: offer.kind==="challenge" ? offer.budget : ARENA_RULES.budget },available);
   if (!ruled.ok) return ruled;
   const unavailable = slots.find(entry=>entry?.condition && !entry.condition.available);
-  if (unavailable) return fail(unavailable.profile.name+" · "+unavailable.condition.blocked+". Visita el Santuario.");
+  if (unavailable) return fail(unavailable.profile.name+" · "+unavailable.condition.blocked+". Se recupera con el tiempo o puedes curarla desde su ficha.");
   if(slots.filter(Boolean).length > offer.size) return fail(`Este encuentro admite hasta ${offer.size} criaturas.`);
   if(slots.some(unit => unit?.profile.generation > offer.generation)) return fail(`Generación máxima G${offer.generation}.`);
   return ruled;

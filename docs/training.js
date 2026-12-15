@@ -1,6 +1,6 @@
 import { mountGameNavigation } from "./game-nav.js";
 import { commitGame, presentationPreferences, PRESENTATION_KEY as preferenceKey, SAVE_KEY as saveKey } from "./save-store.js";
-import { applyRecovery } from "./recovery.js";
+import { healCopies } from "./health.js";
 import { conditionLabel, healthDetails } from "./health-ui.js";
 import { readCardOrder, recentCards, sortCardEntries, writeCardOrder } from "./card-order.js";
 import { getCard } from "./engine.js";
@@ -231,7 +231,7 @@ function showDetails(unit,side = "player",copy,withSelection = false) {
       `<option value="${escape(item.copyId)}" ${item.copyId===selected.copyId ? "selected" : ""}>Ejemplar ${item.index} · ${conditionLabel(item.health,item.condition)}${item.condition.blocked ? " · "+item.condition.blocked : ""}</option>`).join("")}</select></label>
     <button class="camp-btn gold" type="button" data-exact-copy="${escape(selected.copyId)}" data-card="${escape(unit.cardId)}" ${available ? "" : "disabled"}>Añadir este ejemplar</button>` : "";
   const condition = selected ? healthDetails(selected.health,selected.condition,unit.baseStats ?? unit.stats,
-    { training:!arenaMode,link:selected.copyId }) : "";
+    { heal:"" }) : "";
   detail.innerHTML = detailMarkup(unit,portrait(unit.cardId,side),picker+condition);
   if (!dialog.open) dialog.showModal();
 }
@@ -585,9 +585,9 @@ root.addEventListener("click", event => {
       const match = el.dataset.id;
       saveArena(current=>{
         const item = current.arena?.history.find(result=>result.id===match);
-        return item ? applyRecovery(current,item.health.map(row=>row.copyId)) : { ok:false,error:"El encuentro ya no está en el historial." };
+        return item ? healCopies(current,item.health.map(row=>row.copyId)) : { ok:false,error:"El encuentro ya no está en el historial." };
       }).then(result=>{
-        ui.careMessage = result.ok ? `Escuadra recuperada · ${result.quote.rows.length} ejemplares.` : result.error;
+        ui.careMessage = result.ok ? `Escuadra curada por ${result.cost} óbolos.` : result.error;
         const status = el.closest(".arena-aftercare")?.querySelector("[role=status]");
         if (status) status.textContent = ui.careMessage;
         if (!result.ok) el.disabled = false;

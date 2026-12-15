@@ -1,3 +1,19 @@
+// Nombre del oficio para títulos compuestos [masculino, femenino] y una frase
+// que describe qué hace la criatura con ese oficio.
+export const VOCATION_TITLES = {
+  "oficios civiles": ["Guía", "Guía", "organiza campamentos, monturas y provisiones", "organizar campamentos y provisiones"],
+  construcción: ["Apuntalador", "Apuntaladora", "apuntala túneles y levanta pasos de emergencia en minutos", "apuntalar túneles"],
+  alquimia: ["Destilador", "Destiladora", "destila reactivos que reconoce por el olor del vapor", "destilar reactivos"],
+  "magia rúnica": ["Grabarrunas", "Grabarrunas", "graba runas que sellan las puertas peligrosas", "grabar runas de cierre"],
+  abogacía: ["Árbitro", "Árbitra", "negocia pactos entre pueblos y detecta la cláusula rota antes que nadie", "negociar pactos"],
+  medicina: ["Socorrista", "Socorrista", "atiende heridos en pleno camino con vendas y frascos dosificados", "atender heridos"],
+  herrería: ["Templador", "Templadora", "templa herramientas y refuerza el equipo antes de cada viaje", "templar herramientas"],
+  cartografía: ["Trazador", "Trazadora", "traza mapas leyendo las señales del terreno", "trazar mapas"],
+  música: ["Cantor", "Cantora", "guía a su grupo con cantos que se oyen a gran distancia", "guiar con cantos"],
+  arquitectura: ["Alarife", "Alarife", "diseña refugios que se montan en una tarde", "diseñar refugios"]
+};
+export const FEMININE_CARDS = new Set(["medica", "herrera", "cartografa", "arquitecta", "alquimista", "sirena", "esfinge", "atenea"]);
+
 export const VOCATIONS = {
   "oficios civiles": ["Guía de asentamientos", "logistics", "organiza suministros y domestica monturas de carga", "fardos y marcas de ruta", ["supply","transport","events"]],
   construcción: ["Apuntalador de campaña", "guardian", "estabiliza túneles y levanta pasos de emergencia", "puntales plegables", ["craft","protect"]],
@@ -31,7 +47,7 @@ export function divineOption(a, b, variant) {
     });
   }
   if (a.id === "abogado" && b.id === "anubis") {
-    return variant("divine", "divine", "exceptional", "ritual", "Oráculo del Voto · Abogado",
+    return variant("divine", "divine", "exceptional", "ritual", "Oráculo del Voto",
       "Un juez con rostro de chacal pesa sellos de cera en una balanza funeraria. Lee los pactos del difunto antes de abrir el paso.", {
         nature:"divine", anatomy:"humanoid", role:"controller", secondaryRole:"guardian",
         features:["rostro de chacal","balanza funeraria"], tools:["sellos de cera"], capabilities:["silence"], utility:["events","protect"]

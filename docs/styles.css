@@ -101,13 +101,13 @@ button.card:hover { border-color: #b889ec; transform: translateY(-2px); }
 .card--fallback .card-art::before { content: attr(data-sigil); display: grid; place-content: center; position: absolute; inset: 0 0 27%; color: #ebcbffb9; text-shadow: 0 0 24px #110817; background: radial-gradient(ellipse at center,transparent,#120a1c80); font: 62px/1 var(--serif); }
 .card--fallback .card-art { opacity: .8; }
 .card--selected { border-color: #b288ef; box-shadow: 0 0 0 1px #b288ef4f; }
-.card-name { font: 700 24px/.93 var(--serif); overflow-wrap: anywhere; text-wrap: pretty; }
+.card-name { font: 700 clamp(15px, 15.5cqi, 24px)/.95 var(--serif); overflow-wrap: normal; word-break: normal; hyphens: manual; text-wrap: balance; }
 .card-kind { color: #ddcbe9; font: 600 9px/1.15 var(--sans); text-transform: uppercase; letter-spacing: .08em; }
 .card-tags { display: flex; justify-content: center; align-items: center; gap: 3px; flex-wrap: wrap; margin-top: 3px; }
 .card-tags span { white-space: nowrap; background: #271a368e; border: 1px solid #806a9048; border-radius: 4px; padding: 2px 4px; font: 500 8px/1.1 var(--sans); color: #e6d4ef; }
 .card-caption { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; }
-.micro-stats { font: 600 10px/1 var(--sans); display: flex; gap: 6px; color: #e0d4ea; white-space: nowrap; margin-top: 2px; }
-.micro-stats span { color: #cca3fa; }
+.micro-stats { font: 600 10px/1.15 var(--sans); display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 7px; color: #e8dcf2; white-space: nowrap; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.micro-stats i { font-style: normal; color: #b99ae0; font-size: 8px; letter-spacing: .04em; margin-right: 2px; }
 .card-badge { position: absolute; top: 7px; left: 7px; max-width: calc(100% - 45px); }
 .card-count { position: absolute; top: 7px; right: 7px; padding: 2px 5px; background: #100b1bd9; border: 1px solid #b59cc14d; border-radius: 4px; font-size: 10px; }
 .card-pick { font-weight: 800; color: #e4ceff; }
@@ -306,3 +306,67 @@ dialog::backdrop { background: #07050bbd; backdrop-filter: blur(3px); }
 .forge-copy {display:grid;gap:4px;margin-block:8px;font-size:12px;color:#e3c9f3}
 .forge-copy select {min-width:0;width:100%;min-height:38px;padding:5px;color:#f0e7f5;background:#241b32;border:1px solid #695280;border-radius:6px}
 .forge-health-warning {color:#f9d595;border-left:2px solid #e9ac69;padding-left:9px;line-height:1.45}
+
+/* Cartas: tamaño del nombre según el ancho real de la carta. */
+.card { container-type: inline-size; }
+
+/* Seis atributos de combate, compartidos por Arena y expediciones. */
+.result-stats--six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.result-stats--six .stat { justify-content: flex-start; padding: 5px 7px; }
+.result-stats--six .stat strong { margin-left: auto; }
+.stat-gain { color: #8fe3b0; font-size: 10px; font-weight: 700; }
+.stat--power { grid-column: 1 / -1; background: #2d1d42; border-color: #8a68b5; }
+.stat--power strong { font-size: 15px; color: var(--gold); }
+
+/* Estado del ejemplar: fatiga, grietas y fragmentos. */
+.card-condition { position: absolute; top: 42%; left: 50%; transform: translateX(-50%); white-space: nowrap; z-index: 3; padding: 2px 7px; border-radius: 10px; font-size: 9px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fde7e3; background: #5a1f2acc; border: 1px solid #c4566b80; }
+.card--tired .card-art .portrait-image { filter: saturate(calc(1 - var(--fatigue, 0) * .7)) brightness(calc(1 - var(--fatigue, 0) * .45)); }
+.card--tired:not([data-wound]) .card-condition { background: #3a2d4dcc; border-color: #8b76a880; color: #e6dcf2; }
+.card--busy { opacity: .62; }
+.card--busy .card-condition { background: #24324acc; border-color: #6f8fc080; color: #dce8ff; }
+.card-cracks { position: absolute; inset: 0; z-index: 1; pointer-events: none; background-repeat: no-repeat; background-size: 100% 100%; mix-blend-mode: screen; }
+.card-cracks--1 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 140' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23f3e4ff' stroke-width='.9' stroke-linecap='round' stroke-linejoin='round' opacity='.85'%3E%3Cpath d='M62 0 L57 18 L64 30 L55 47 L60 58'/%3E%3Cpath d='M57 18 L48 24'/%3E%3Cpath d='M64 30 L73 35'/%3E%3C/g%3E%3C/svg%3E"); filter: drop-shadow(0 0 1.5px #000); }
+.card-cracks--2 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 140' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23f3e4ff' stroke-width='1' stroke-linecap='round' stroke-linejoin='round' opacity='.9'%3E%3Cpath d='M62 0 L57 18 L64 30 L55 47 L60 58 L52 74 L58 92'/%3E%3Cpath d='M57 18 L48 24 L40 22'/%3E%3Cpath d='M64 30 L73 35 L84 31'/%3E%3Cpath d='M0 64 L14 60 L22 69 L36 63 L55 47'/%3E%3Cpath d='M22 69 L25 82'/%3E%3Cpath d='M100 88 L86 92 L79 104 L66 101'/%3E%3C/g%3E%3C/svg%3E"); filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 3px #c96d8a); }
+.card-shards { position: absolute; inset: 0; }
+.card-shard { position: absolute; inset: 0; filter: grayscale(.55) brightness(.85) drop-shadow(0 0 1px #e8d6ff); }
+.card-shard .portrait-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.card-shard--1 { transform: translate(-7%, -5%) rotate(-4deg) scale(.94); }
+.card-shard--2 { transform: translate(8%, -6%) rotate(5deg) scale(.94); }
+.card-shard--3 { transform: translate(-8%, 6%) rotate(4deg) scale(.94); }
+.card-shard--4 { transform: translate(7%, 7%) rotate(-5deg) scale(.94); }
+.card--shattered .card-shard .portrait-image { filter: none; }
+.card--shattered { background: #0d0a12; border-style: dashed; }
+.card--shattered .card-art { background: #0d0a12; }
+
+/* Forja y Alquimia comparten el laboratorio. */
+.lab-switch { display: inline-flex; gap: 4px; margin-top: 16px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: #120d1a; }
+.lab-switch a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px; border-radius: 999px; color: var(--muted); font-weight: 700; font-size: 13px; }
+.lab-switch a:hover { color: var(--text); }
+.lab-switch a[aria-current="page"] { background: #3a2752; color: #fff; }
+.lab-badge { display: inline-grid; place-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #8f4da0; color: #fff; font-size: 10px; }
+
+/* Tutorial. */
+.tutorial-banner { display: grid; grid-template-columns: auto 1fr auto; gap: 14px 18px; align-items: center; margin-top: 22px; padding: 14px 18px; border: 1px solid #8a68b5; border-radius: 12px; background: linear-gradient(100deg, #2a1b40, #1a1226); box-shadow: 0 10px 30px #06040b55; }
+.tutorial-step { padding: 4px 10px; border-radius: 999px; background: var(--gold); color: #24180a; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+.tutorial-banner strong { font: 700 22px/1.1 var(--serif); }
+.tutorial-banner p { color: #d9cbe9; margin-top: 3px; }
+.tutorial-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: end; }
+@media (max-width: 720px) { .tutorial-banner { grid-template-columns: 1fr; } .tutorial-actions { justify-content: start; } }
+
+/* Expediciones en curso. */
+.expedition-active { margin-bottom: 14px; }
+.expedition-active h2 { display: flex; align-items: center; gap: 10px; font: 700 26px/1 var(--serif); margin-bottom: 10px; }
+.expedition-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.expedition-run { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(120px, 1fr) auto; gap: 14px; align-items: center; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: #171120; }
+.expedition-run strong { display: block; font: 700 19px/1.1 var(--serif); }
+.expedition-run span { color: var(--muted); font-size: 12px; }
+.expedition-run.is-done { border-color: var(--gold); background: #231a12; }
+.expedition-bar { height: 7px; border-radius: 4px; background: #2a1e3a; overflow: hidden; }
+.expedition-bar span { display: block; height: 100%; background: linear-gradient(90deg, #8f6bd0, var(--gold)); }
+.expedition-run-actions { display: flex; align-items: center; gap: 9px; }
+.expedition-timer { font-variant-numeric: tabular-nums; color: #e8d6ff !important; font-weight: 700; }
+@media (max-width: 720px) { .expedition-run { grid-template-columns: 1fr; } }
+.button--quiet { background: transparent; border-color: #3b2d4c; color: var(--muted); min-height: 36px; }
+.button--quiet:hover { color: var(--text); border-color: #6d5590; }
+.stat-legend { color: var(--dim); font-size: 11px; margin-top: 4px; }
+.message-box { margin-bottom: 14px; } .message-box p + p { margin-top: 4px; color: var(--muted); }
