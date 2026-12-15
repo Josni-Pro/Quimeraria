@@ -8,6 +8,7 @@ import { FUSION_ART_BATCH_02 } from "../docs/fusion-art-batch-02.js";
 import { FUSION_ART_BATCH_03 } from "../docs/fusion-art-batch-03.js";
 import { FUSION_ART_BATCH_04 } from "../docs/fusion-art-batch-04.js";
 import { FUSION_ART_BATCH_05 } from "../docs/fusion-art-batch-05.js";
+import { FUSION_ART_BATCH_06 } from "../docs/fusion-art-batch-06.js";
 import { firstGenerationArtCoverage } from "../docs/art-coverage.js";
 import { getPortrait, illustrationRecord } from "../docs/illustrations.js";
 
@@ -20,9 +21,10 @@ test("Los lotes se resuelven por ID de variante y contienen pinturas WebP distin
   assert.equal(FUSION_ART_BATCH_03.length, 20);
   assert.equal(FUSION_ART_BATCH_04.length, 25);
   assert.equal(FUSION_ART_BATCH_05.length, 40);
+  assert.ok(FUSION_ART_BATCH_06.length >= 1);
   const entries = [
     ...FUSION_ART_BATCH_01, ...FUSION_ART_BATCH_02, ...FUSION_ART_BATCH_03,
-    ...FUSION_ART_BATCH_04, ...FUSION_ART_BATCH_05
+    ...FUSION_ART_BATCH_04, ...FUSION_ART_BATCH_05, ...FUSION_ART_BATCH_06
   ];
   for (const { id, parents, asset, direction, heritage } of entries) {
     const result = inspectFusionVariants(state, ...parents);
@@ -33,7 +35,7 @@ test("Los lotes se resuelven por ID de variante y contienen pinturas WebP distin
     assert.ok(!ids.has(id), id);
     ids.add(id);
     assert.equal(card.identity.brief.artDirection, direction);
-    if (asset.startsWith("lote-04/") || asset.startsWith("lote-05/")) {
+    if (/^lote-0[456]\//.test(asset)) {
       assert.equal(heritage.length, 2);
       assert.deepEqual(card.identity.brief.artHeritage, heritage);
       assert.ok(heritage.every(trait => trait.length > 0));
@@ -73,8 +75,8 @@ test("Los lotes se resuelven por ID de variante y contienen pinturas WebP distin
 test("La cobertura cuenta variantes, archivos distintos y reutilización de catálogo por separado", () => {
   const result = firstGenerationArtCoverage();
   assert.equal(result.total, 1206);
-  assert.equal(result.painted, 140 + FUSION_ART_BATCH_05.length);
-  assert.equal(result.unique, 129 + FUSION_ART_BATCH_05.length);
+  assert.equal(result.painted, 140 + FUSION_ART_BATCH_05.length + FUSION_ART_BATCH_06.length);
+  assert.equal(result.unique, 129 + FUSION_ART_BATCH_05.length + FUSION_ART_BATCH_06.length);
   assert.equal(result.painted + result.baked + result.generated + result.missing, result.total);
   assert.equal(result.missing, 0);
   assert.equal(result.catalogue, 16);
