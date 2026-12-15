@@ -35,7 +35,7 @@ export function conditionedDamage(actor, target, effect, rules, sample = .5, pre
   const offense = actor.effects.guard ? rules.guardedOffense : 1;
   const variation = 1 + (sample - .5) * rules.variance;
   return Math.max(1, Math.round((rules.damageBase + power * rules.damagePerPower) * effect.factor *
-    rules.mitigation / (rules.mitigation + resistance) * exposed * defense * offense * variation * pressure));
+    rules.mitigation / (rules.mitigation + resistance) * exposed * defense * offense * variation * pressure * (rules.damageScale ?? 1)));
 }
 
 export function snapshot(unit) {
@@ -132,9 +132,9 @@ export function applyEffect(state, actor, target, effect) {
       hit(state, actor, target, amount, effect.kind);
     }
   } else if (effect.type === "heal") {
-    recover(state, actor, target, (9 + stat(actor, "magic") * .46) * effect.factor * pressure.recovery);
+    recover(state, actor, target, (9 + stat(actor, "magic") * .46) * effect.factor * pressure.recovery * (state.rules.recoveryScale ?? 1));
   } else if (effect.type === "shield") {
-    assignShield(state, actor, target, (7 + stat(actor, "defense") * .44) * effect.factor * pressure.recovery);
+    assignShield(state, actor, target, (7 + stat(actor, "defense") * .44) * effect.factor * pressure.recovery * (state.rules.recoveryScale ?? 1));
   } else if (effect.type === "status") {
     applyStatus(state, actor, target, effect);
   } else if (effect.type === "cleanse") {

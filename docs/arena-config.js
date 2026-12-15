@@ -6,7 +6,12 @@ export const ARENA_RANKS = Object.freeze([
   ["Leyenda Quimérica",3800,"#f2c0ac",250]
 ]);
 export const ranking = points => ARENA_RANKS.findLastIndex(([,threshold]) => points >= threshold);
-export const ARENA_RULES = Object.freeze({ ...TRAINING_RULES, mode:"arena" });
+// La Arena busca combates de 5 a 7 rondas: más daño, curaciones algo más
+// fuertes para que sigan importando, presión desde la ronda 5 y desempate por
+// vida restante al llegar a la ronda 12.
+export const ARENA_RULES = Object.freeze({ ...TRAINING_RULES, mode:"arena",
+  maxRounds:12, damageScale:1.75, recoveryScale:1.3, tiebreak:"health",
+  pressure:Object.freeze({ starts:5, capRounds:8, damagePerRound:.12, recoveryPerRound:.06 }) });
 export const ARENA_HISTORY_LIMIT = 18;
 
 export const ARCHETYPES = Object.freeze({
@@ -34,7 +39,7 @@ export const ARCHETYPES = Object.freeze({
 
 export const CHAMPIONS = Object.freeze({
   amber:{ title:"Custodia del Ámbar", family:"primordial", threshold:200, budget:9, pack:"primordial", coins:45,
-    advanced:["mamut+triceratops+anquilosaurio","velociraptor+grifo"] },
+    advanced:["mamut+triceratops+anquilosaurio"] },
   eclipse:{ title:"Custodia del Eclipse", family:"arcane", threshold:900, budget:10, pack:"lo-arcano", coins:65,
     advanced:["dragon+mago+grifo+sirena","pulpo+sirena+anubis"] },
   oath:{ title:"Custodia del Juramento", family:"pantheon", threshold:2000, budget:12, pack:"panteon", coins:90,
@@ -46,7 +51,17 @@ export const CHALLENGES = Object.freeze({
   trio:{ title:"El pacto de tres", description:"Solo 3 combatientes y generaciones G0–G3.", family:"saboteurs", budget:8, generation:3, size:3, pack:"profundidades" }
 });
 export const ARENA_DIFFICULTY = Object.freeze({
-  beginner:{ label:"Accesible", gain:23,loss:6,coins:9 },
+  beginner:{ label:"Accesible", gain:23,loss:6,coins:10 },
   normal:{ label:"Equilibrado", gain:38,loss:13,coins:16 },
-  hard:{ label:"Desafiante", gain:57,loss:21,coins:24 }
+  hard:{ label:"Desafiante", gain:57,loss:21,coins:26 }
+});
+
+// Premios por jugar bien. Se suman a los óbolos base de la victoria, tanto en
+// automático como a mano.
+export const ARENA_BONUSES = Object.freeze({
+  quick: Object.freeze([[4, .5, "Victoria fulminante"], [6, .25, "Victoria rápida"]]),
+  flawless: .25,
+  streakStep: .1,
+  streakCap: .5,
+  daily: 20
 });

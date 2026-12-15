@@ -34,5 +34,6 @@ export function restoreArena(saved) {
     champions:known(saved.champions,CHAMPIONS),challenges:known(saved.challenges,CHALLENGES),
     promotions:Array.from({ length:Math.min(ranking(peak),ARENA_RANKS.length-1) },(_,i)=>i+1),
     history,
-    active:activeMatch,rewards:{ coins:natural(saved.rewards?.coins),packs:natural(saved.rewards?.packs) } } };
+    active:activeMatch,rewards:{ coins:natural(saved.rewards?.coins),packs:natural(saved.rewards?.packs) },
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(saved.lastWinDay ?? "") && { lastWinDay:saved.lastWinDay }) } };
 }
