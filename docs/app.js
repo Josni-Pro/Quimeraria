@@ -30,6 +30,7 @@ import { playPackRupture } from "./pack-visuals.js";
 import { acknowledgePackOpening, getBaseCopies, purchasePackBatch, quotePackOpening, quotePackPurchase, revealPackCards, startPackOpening } from "./pack-transactions.js";
 import { packDefinition } from "./pack-config.js";
 import { createBattleAudio } from "./training-audio.js";
+import { isFavorite, toggleFavorite } from "./saved-lists.js";
 
 const number = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 1 });
 const collator = new Intl.Collator("es-MX");
@@ -249,12 +250,14 @@ function cardFace(card, options = {}) {
     portrait.kind === "generated" && "card--generated", card.category === "aberration" && "card--aberration",
     conditionClasses(condition?.record, condition?.busy)].filter(Boolean).join(" ");
   const note = conditionNote(condition?.record, condition?.busy);
+  const favorite = isFavorite(state, card.id);
   const attributes = action ? `type="button" data-action="${action}" data-id="${escape(card.id)}"
-    aria-label="${escape(card.name)}, ${label}${count ? `, ${count} copias` : ""}"${action === "choose" || action === "team" ? ` aria-pressed="${picked > 0}"` : ""}` : "";
+    aria-label="${escape(card.name)}, ${label}${count ? `, ${count} copias` : ""}${favorite ? ", favorita" : ""}"${action === "choose" || action === "team" ? ` aria-pressed="${picked > 0}"` : ""}` : "";
   return `<${tag} ${attributes} class="card ${modifiers}" data-portrait-level="${portrait.level}"${conditionStyle(condition?.record)}${condition?.record?.wound ? ` data-wound="${condition.record.wound}"` : ""}>
     <span class="card-art" data-sigil="${sigils[card.category]}" aria-hidden="true"${portrait.deferred ? ` data-deferred-portrait="${escape(card.id)}"` : ""}>${conditionArt(photo(portrait, "", slot || eager ? "eager" : "lazy"), condition?.record)}</span>
     ${note ? `<span class="card-condition">${escape(note)}</span>` : ""}
     ${badge(card, "card-badge")}
+    ${favorite ? '<span class="card-fav" title="Favorita" aria-hidden="true">★</span>' : ""}
     ${combatStats(card) ? `<span class="card-power" title="Poder total"><i aria-hidden="true">◆</i>${powerOf(card)}</span>` : ""}
     ${count || picked ? `<span class="card-count ${picked ? "card-pick" : ""}">${picked ? "✓" + (picked > 1 ? picked : "") : "×" + count}</span>` : ""}
     <span class="card-name">${escape(card.name)}</span>
@@ -414,7 +417,8 @@ function collectionGrid() {
   const search = normalize(query);
   const items = ordered(collectionItems().filter(({ card }) => {
     if (category === "normal" && card.generation !== 0) return false;
-    if (!["all", "normal"].includes(category) && card.category !== category) return false;
+    if (category === "favorites" && !isFavorite(state, card.id)) return false;
+    if (!["all", "normal", "favorites"].includes(category) && card.category !== category) return false;
     if (!search) return true;
     const terms = [card.name, ...(card.traits ?? []).map(id => TRAITS[id]?.name)];
     if (view === "coleccion" && isFunctional(card)) {
@@ -424,7 +428,9 @@ function collectionGrid() {
     if (view === "coleccion" && card.category === "aberration") terms.push(FAILURE_FAMILIES[card.family], ...cardNames(card.parents));
     return normalize(terms.join(" ")).includes(search);
   }));
-  if (!items.length) return '<div class="empty">No hay cartas con estos filtros.</div>';
+  if (!items.length) return category === "favorites" && !state.favorites?.length
+    ? '<div class="empty">Aún no tienes favoritas. Abre la ficha de una carta en la Colección y pulsa «☆ Marcar como favorita».</div>'
+    : '<div class="empty">No hay cartas con estos filtros.</div>';
   const tile = ({ card, count }) => {
     const picked = view === "forja" ? selected.filter(id => id === card.id).length : 0;
     const condition = isFunctional(card) && count ? cardCondition(card.id) : null;
@@ -451,7 +457,7 @@ function renderInventory() {
     </div>
     ${modeSwitch}
     <div class="filters"><div class="tabs" aria-label="Filtrar por origen">
-      ${[["all","Todas"], ...Object.entries(CATEGORIES).map(([id, item]) => [id, item.name]), ["normal","Cartas base"]].filter(([id]) => view !== "forja" || !["aberration","essence"].includes(id)).map(([id, name]) =>
+      ${[["all","Todas"], ["favorites","★ Favoritas"], ...Object.entries(CATEGORIES).map(([id, item]) => [id, item.name]), ["normal","Cartas base"]].filter(([id]) => view !== "forja" || !["aberration","essence"].includes(id)).map(([id, name]) =>
         `<button class="tab" type="button" data-action="filter" data-id="${id}" aria-pressed="${category === id}">${name}</button>`).join("")}
     </div><input type="search" class="search" id="search" aria-label="${category === "essence" ? "Buscar esencia o progenitor" : view === "coleccion" ? "Buscar carta, rasgo, especie o rol" : "Buscar carta o rasgo"}" placeholder="${category === "essence" ? "Buscar esencia o progenitor…" : view === "coleccion" ? "Buscar en la colección…" : "Buscar carta o rasgo…"}" value="${escape(query)}">
     ${view === "coleccion" && category !== "essence" ? `<label class="group-control">Agrupar por
@@ -472,6 +478,7 @@ function renderForge() {
       <div class="forge-title"><span aria-hidden="true">⚗</span> Mesa de fusión</div>
       <div class="ingredient-row">${ingredients(materials)}</div>
       <div class="forge-footer">
+        ${lastFavorites(selected).length ? `<p class="forge-favorite-warning" role="status">★ ${escape(favoriteWarning(lastFavorites(selected)))}. Te pediremos confirmación antes de fusionar.</p>` : ""}
         ${hurt.length ? `<p class="forge-health-warning" role="status">${hurt.map(({cardId})=>escape(getCard(cardId,state).name)).join(" y ")} presenta desgaste o heridas. La Forja consumirá los ejemplares seleccionados con las probabilidades habituales.</p>` : ""}
         <button class="button button--primary button--forge" type="button" data-action="fuse" ${preview?.ok && preview.affordable ? "" : "disabled"}>
           <span aria-hidden="true">✦</span> Fusionar cartas ${preview?.ok ? `<span class="button-price"><span aria-hidden="true">◈</span> ${preview.cost} <span class="sr-only">óbolos</span></span>` : ""}
@@ -651,6 +658,47 @@ function showModal(title, body) {
   modalContent.querySelector(".modal-close").focus();
 }
 
+// Ventana de confirmación con el estilo del juego. Resuelve true solo si se acepta.
+function confirmChoice(title, body, accept) {
+  return new Promise(resolve => {
+    showModal(title, `${body}<div class="modal-actions"><button class="button" type="button" data-confirm="no">Cancelar</button>
+      <button class="button button--warning" type="button" data-confirm="yes">${escape(accept)}</button></div>`);
+    modalContent.querySelector('[data-confirm="no"]').focus();
+    const finish = value => {
+      modalContent.removeEventListener("click", choose);
+      modal.removeEventListener("close", closed);
+      resolve(value);
+    };
+    const choose = event => {
+      const answer = event.target.closest("[data-confirm]");
+      if (!answer) return;
+      finish(answer.dataset.confirm === "yes");
+      modal.close();
+    };
+    const closed = () => finish(false);
+    modalContent.addEventListener("click", choose);
+    modal.addEventListener("close", closed);
+  });
+}
+
+// Favoritas cuya última copia se consumiría con estos materiales.
+function lastFavorites(materials) {
+  return [...new Set(materials)].filter(id => isFavorite(state, id) &&
+    (state.inventory[id] ?? 0) <= materials.filter(item => item === id).length);
+}
+
+function favoriteWarning(last) {
+  const names = cardNames(last).join(" y ");
+  return last.length > 1 ? `${names} son favoritas y son tus últimas copias` : `${names} es favorita y es tu última copia`;
+}
+
+async function allowSpendingFavorites(materials, verb) {
+  const last = lastFavorites(materials);
+  if (!last.length) return true;
+  return confirmChoice("Vas a usar una favorita", `<p class="favorite-warning">★ ${escape(favoriteWarning(last))}.
+    Si continúas, ${last.length > 1 ? "desaparecerán" : "desaparecerá"} de tu inventario.</p>`, `Sí, ${verb} de todos modos`);
+}
+
 function showRules() {
   showModal("Cómo jugar", `<p>Empiezas con ${Object.keys(createGame().inventory).length} cartas y ${ECONOMY.startingCoins} óbolos.</p>
     <ul>
@@ -769,6 +817,7 @@ function showCard(id) {
     ${copies.length ? `<details class="creature-profile"><summary>Ejemplares de sobres (${copies.length})</summary>
       <ul class="pack-instance-list">${copies.map(copy => `<li>${escape(copy.id)} · ${escape(packDefinition(copy.packId).name)}</li>`).join("")}</ul></details>` : ""}
     <div class="modal-actions">
+      ${count || isFavorite(state, id) ? `<button class="button favorite-toggle" data-action="favorite" data-id="${escape(id)}" aria-pressed="${isFavorite(state, id)}">${isFavorite(state, id) ? "★ Favorita" : "☆ Marcar como favorita"}</button>` : ""}
       ${portrait.src ? `<button class="button" data-action="portrait-card" data-id="${escape(id)}">Ver ilustración</button>` : ""}
       ${card.category === "fusion" ? `<button class="button" data-action="formula-card" data-id="${escape(id)}">Ver fórmula</button>` : ""}
       ${count && isFunctional(card) && card.generation < MAX_GENERATION ? `<button class="button button--primary" data-action="use" data-id="${escape(id)}">Llevar a la forja</button>` : ""}
@@ -1041,7 +1090,14 @@ document.addEventListener("click", async event => {
     case "fuse": {
       const materials = selected.slice();
       const copies = chooseMaterials(state,materials,chosenCopies)?.map(item=>item.copyId);
-      if (copies) await runRitual(game => fuseCards(game, ...materials, Math.random, copies), button);
+      if (!copies || !(await allowSpendingFavorites(materials, "fusionar"))) break;
+      await runRitual(game => fuseCards(game, ...materials, Math.random, copies), button);
+      break;
+    }
+    case "favorite": {
+      const outcome = await transact(game => toggleFavorite(game, id),
+        result => showToast(result.favorite ? "Añadida a favoritas." : "Quitada de favoritas."));
+      if (outcome.ok && modal.open) showCard(id);
       break;
     }
     case "alchemy-add":
@@ -1062,6 +1118,7 @@ document.addEventListener("click", async event => {
       break;
     case "alchemy-craft": {
       const materials = alchemySelection.slice();
+      if (!(await allowSpendingFavorites(materials, "destilar"))) break;
       button.disabled = true;
       const outcome = await transact(game => createEssence(game, materials), () => {
         alchemySelection = [];

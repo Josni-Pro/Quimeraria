@@ -386,3 +386,13 @@ dialog::backdrop { background: #07050bbd; backdrop-filter: blur(3px); }
 .reveal-gains .reveal-gains-power { background: #2d1d42; border-color: #c9a35c80; color: var(--gold); }
 .reveal-gains .reveal-gains-power i { font-style: normal; }
 .reveal-gains small { flex-basis: 100%; text-align: center; color: var(--muted); font-size: 10px; }
+
+/* Favoritas */
+.card-fav { position: absolute; z-index: 2; top: 31px; left: 7px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: #1d1328e6; border: 1px solid #f0cf7d99; color: #ffd76b; font-size: 12px; line-height: 1; text-shadow: 0 0 6px #ffcf5a80; }
+.favorite-toggle[aria-pressed="true"] { color: #ffd76b; border-color: #e3c27a; }
+.forge-favorite-warning, .favorite-warning { color: #ffe0a0; font-size: 13px; line-height: 1.5; }
+.forge-favorite-warning { margin: 0 0 8px; padding: 7px 10px; border: 1px solid #c9a35c66; border-radius: 6px; background: #2a1f1499; }
+.button--warning { background: linear-gradient(105deg,#f0c77d,#d99a4f); color: #261808; border-color: #f2d091; }
+.button--warning:hover { background: #f5d394; }
+@media (max-width: 560px) { .card-fav { top: 27px; left: 5px; width: 18px; height: 18px; font-size: 11px; } }

@@ -1,6 +1,7 @@
 import { applyPlaybackClip, playbackPlan } from "./training-playback.js";
 
-import { drawImpact, drawStatusMarks, drawTravel, resolveVfx, secondaryVfx, VFX_COLORS } from "./arena-vfx.js";
+import { drawImpact, drawStatusMarks, drawTactic, drawTravel, resolveVfx, secondaryVfx, VFX_COLORS } from "./arena-vfx.js";
+import { TACTICS } from "./combat/config.js";
 
 const descriptors = { intercept: "Intercepción", cleanse: "Purificación", down: "Incapacitada" };
 const ease = t => 1 - (1 - t) ** 3;
@@ -58,6 +59,12 @@ function floatingChanges(changes) {
 }
 
 function visuals(scene, stage, clip) {
+  if (clip.tactic) {
+    const { tactic, side, target } = clip.tactic;
+    const targets = tactic === "wall" ? [...scene.querySelectorAll(`.arena-group.${side} [data-unit]:not(.down)`)]
+      : [card(scene,target)].filter(Boolean);
+    return { tactic, side, targets, to: targets.map(node => point(stage,node)), visuals: [] };
+  }
   if (clip.skill) {
     const actor = card(scene,clip.action.actor);
     const targets = clip.action.targets.map(id => card(scene,id)).filter(Boolean);
@@ -105,6 +112,12 @@ function drawClip(ctx, clip, current, quality) {
   const after = Math.min(1, (current - impact) / (end - impact || 1));
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  if (track.tactic) {
+    ctx.shadowColor = "#000";
+    ctx.shadowBlur = 0;
+    track.to.forEach((target, index) => drawTactic(ctx,track.tactic,target,local,after,landed,quality,index));
+    return;
+  }
   if (!skill) {
     if (landed) for (const { vfx, to } of track.visuals) {
       ctx.shadowBlur = 0;
@@ -121,16 +134,18 @@ function drawClip(ctx, clip, current, quality) {
     for (const target of (vfx.travel === "rally" ? [from] : to)) drawTravel(ctx,vfx,from,target,t,quality);
   }
   if (!landed && clip.action.special && quality !== "minimal") {
-    ctx.strokeStyle = vfx.color;
-    ctx.globalAlpha = Math.min(.48,local*.9);
-    ctx.lineWidth = 1.4;
+    const grow = clip.action.unleashed ? 1.8 : 1;
+    ctx.strokeStyle = clip.action.unleashed ? "#ffd66b" : vfx.color;
+    ctx.globalAlpha = Math.min(clip.action.unleashed ? .85 : .48,local*.9);
+    ctx.lineWidth = clip.action.unleashed ? 2.6 : 1.4;
     ctx.beginPath();
-    ctx.ellipse(from.x,from.y,13+local*35,7+local*11,0,local*4,Math.PI*1.85+local);
+    ctx.ellipse(from.x,from.y,(13+local*35)*grow,(7+local*11)*grow,0,local*4,Math.PI*1.85+local);
     ctx.stroke();
+    if (clip.action.unleashed) drawTactic(ctx,"unleash",from,local,0,false,quality);
     ctx.globalAlpha = 1;
   }
   if (landed) {
-    const scale = clip.action.special ? 1.2 : 1;
+    const scale = clip.action.unleashed ? 1.7 : clip.action.special ? 1.2 : 1;
     to.forEach((target, index) => {
       drawImpact(ctx,vfx,target,after,quality,scale,index);
       if (vfx.double && after > .18) drawImpact(ctx,vfx,{ x:target.x+8, y:target.y+6 },Math.min(1,(after-.18)/.82),quality,scale*.9,index+1);
@@ -172,7 +187,8 @@ export function playEvents(scene, events, options, apply) {
   const cleanup = clip => {
     clip.motion?.cancel();
     clip.track?.actor?.classList.remove("active",...glowClasses);
-    for (const target of clip.track?.targets ?? []) target.classList.remove("hitting",...glowClasses);
+    for (const target of clip.track?.targets ?? []) target.classList.remove("hitting","tactic-mark",...glowClasses);
+    if (clip.tactic) delete scene.dataset.tactic;
   };
   return new Promise(resolve => {
     function stop() {
@@ -189,6 +205,8 @@ export function playEvents(scene, events, options, apply) {
       delete scene.dataset.impactSkill;
       delete scene.dataset.impactEvents;
       delete scene.dataset.special;
+      delete scene.dataset.unleash;
+      delete scene.dataset.tactic;
       resolve();
     }
 
@@ -210,15 +228,27 @@ export function playEvents(scene, events, options, apply) {
         clip.shields = [];
         if (!clip.end && !clip.skill) continue;
         active.push(clip);
+        if (clip.tactic && clip.track) {
+          const info = TACTICS[clip.tactic.tactic];
+          captionActor.textContent = clip.tactic.side === "player" ? "Tu mando" : "Mando rival";
+          captionSkill.textContent = `${info.icon} ${info.name}`;
+          caption.hidden = false;
+          caption.className = `scene-caption tactic ${clip.tactic.side}`;
+          scene.dataset.tactic = clip.tactic.tactic;
+          for (const target of clip.track.targets) target.classList.add("tactic-mark");
+          options.sound?.({ focus: "strike", rescue: "heal", wall: "shield", unleash: "magic" }[clip.tactic.tactic]);
+          continue;
+        }
         if (!clip.skill || !clip.track) continue;
         clip.track.actor?.classList.add("active");
         if (quality !== "minimal") clip.track.actor?.classList.add("vfx-cast","vfx-"+clip.track.vfx.glow);
-        if (clip.track.actor) captionActor.textContent = clip.track.actor.dataset.name;
-        captionSkill.textContent = clip.skill.name;
+        if (clip.track.actor) captionActor.textContent = clip.track.actor.dataset.name + (clip.action.unleashed ? " · desata su especial" : "");
+        captionSkill.textContent = (clip.action.unleashed ? "✦ " : "") + clip.skill.name;
         caption.hidden = false;
-        caption.classList.toggle("special",clip.action.special);
+        caption.className = "scene-caption" + (clip.action.special ? " special" : "") + (clip.action.unleashed ? " unleash" : "");
         scene.dataset.vfx = clip.track.visual;
         scene.dataset.special = String(clip.action.special);
+        scene.dataset.unleash = String(Boolean(clip.action.unleashed));
         clip.motion = animateBody(clip.track.actor,clip.track,quality,clip.end-clip.start);
       }
       for (; landing < clips.length && clips[landing].impact <= current; landing++) {

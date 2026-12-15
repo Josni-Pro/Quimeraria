@@ -208,3 +208,22 @@ test("Los combates de Arena son cortos y desempatan por vida restante", () => {
   }
   assert.ok(fights>=6 && rounds/fights<=8,`promedio ${rounds/fights}`);
 });
+
+test("Los mandos de la Arena se guardan por ronda y los encuentros con órdenes antiguas se descartan", () => {
+  const game = gameAt(0);
+  const offer = arenaOffers(game).board[0];
+  const began = success(beginArena(game,offer.id,copies(starter)));
+  assert.equal(began.battle.commands.player.remaining,3);
+  assert.ok(!advanceArena(began.state,began.active.id,1,[{type:"wall"},{type:"wall"}]).ok);
+  assert.ok(!advanceArena(began.state,began.active.id,1,[{type:"move",actor:"player:legacy:lobo:0",slot:2}]).ok);
+  const first = success(advanceArena(began.state,began.active.id,1,[{type:"wall"}]));
+  assert.equal(first.battle.commands.player.remaining,2);
+  const resumed = reload(first.state);
+  assert.deepEqual(resumed.arena.active.turns,[[{type:"wall"}]]);
+  assert.deepEqual(recoverArena(resumed.arena.active),first.battle);
+  const legacy = reload({ ...first.state,arena:{ ...first.state.arena,active:{ ...first.state.arena.active,turns:[[{type:"defend",actor:"player:legacy:lobo:0"}]] } } });
+  assert.equal(legacy.arena.active,null);
+  // Resolver de golpe deja que el estratega gaste los mandos restantes.
+  const done = success(advanceArena(resumed,began.active.id,2,[],true));
+  assert.ok(done.battle.commands.player.used.length >= 1);
+});

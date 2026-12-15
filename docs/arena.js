@@ -2,7 +2,8 @@ import { createGame, getCard, inspectFusionVariants } from "./engine.js";
 import { availableCopies, trainingRoster } from "./combat/roster.js";
 import { prepareCombatant } from "./combat/skills.js";
 import { budgetUsed, issueOrder, startCombat, validateFormation } from "./combat/engine.js";
-import { advanceCombat, finishCombat } from "./combat/bots.js";
+import { advanceCombat, AUTO_COMMANDER, finishCombat } from "./combat/bots.js";
+import { tacticsPerRound } from "./combat/config.js";
 import { grantSealedPacks } from "./pack-transactions.js";
 import { ARCHETYPES, ARENA_BONUSES, ARENA_DIFFICULTY, ARENA_HISTORY_LIMIT, ARENA_RANKS, ARENA_RULES, CHAMPIONS, CHALLENGES, ranking } from "./arena-config.js";
 import { resolveCondition } from "./health.js";
@@ -146,7 +147,7 @@ export function beginArena(game, offerId, copyIds) {
 }
 
 function withOrders(state, orders) {
-  if (!Array.isArray(orders) || orders.length>state.rules.commandPoints) return fail("Órdenes inválidas.");
+  if (!Array.isArray(orders) || orders.length>tacticsPerRound(state.rules)) return fail("Mandos inválidos.");
   let current = state;
   for(const order of orders){
     const next = issueOrder(current,"player",order);
@@ -236,7 +237,8 @@ export function advanceArena(game, matchId, expectedRound, orders, instant = fal
   if (!battle || battle.result || battle.round!==expectedRound) return fail("La ronda ya se resolvió. Reanuda el encuentro.");
   const queued = withOrders(battle,orders);
   if (!queued.ok) return queued;
-  const resolved = instant ? finishCombat(queued.state,active.offer.difficulty) : advanceCombat(queued.state,active.offer.difficulty);
+  // Al resolver de golpe, el estratega automático gasta los mandos que te queden.
+  const resolved = instant ? finishCombat(queued.state,active.offer.difficulty,AUTO_COMMANDER) : advanceCombat(queued.state,active.offer.difficulty);
   if (resolved.result) return settle(game,arena,active,resolved,
     resolved.result.winner==="player" ? "win" : resolved.result.winner==="enemy" ? "loss" : "draw");
   return { ok:true,state:{ ...game,arena:{ ...arena,active:{ ...active,turns:[...active.turns,orders] } } },battle:resolved };

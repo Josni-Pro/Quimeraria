@@ -1,4 +1,4 @@
-import { alive, duelPressure, fraction, random } from "./config.js";
+import { alive, duelPressure, fraction, random, TACTIC_POWER } from "./config.js";
 
 export const EFFECTS = Object.freeze({
   intercept: { name: "Intercepción", icon: "⇥" }, armor: { name: "Defensa elevada", icon: "⬟" },
@@ -119,7 +119,9 @@ export function applyEffect(state, actor, target, effect) {
   if (!alive(target)) return;
   const pressure = duelPressure(state.round,state.rules);
   if (effect.type === "damage") {
-    const amount = conditionedDamage(actor, target, effect, state.rules, random(state),pressure.damage);
+    // Un asalto concentrado aumenta el daño de toda la escuadra contra el rival marcado.
+    const focused = state.commands?.[actor.side]?.orders?.some(order => order.type === "focus" && order.target === target.id);
+    const amount = conditionedDamage(actor, target, effect, state.rules, random(state),pressure.damage * (focused ? 1 + TACTIC_POWER.focus : 1));
     const protector = state.units.find(unit => unit.id === target.effects.intercept?.source);
     if (alive(protector) && protector !== target && !protector.intercepted && !protector.effects.stun && amount > 1) {
       const split = Math.max(1, Math.round(amount * state.rules.interceptShare));

@@ -14,6 +14,7 @@ import { selectVariant, VARIANT_FAMILIES } from '../docs/fusion-variants.js'
 import { ALCHEMY } from '../docs/game-config.js'
 import { assetPortrait, getPortrait, illustrationRecord } from '../docs/illustrations.js'
 import { renderProvisionalPortrait } from '../docs/provisional-art.js'
+import { emptySquads } from '../docs/saved-lists.js'
 
 function stockedGame() {
   return {
@@ -444,7 +445,7 @@ test('Una partida real del motor anterior conserva variantes fuera del sorteo fu
   const withoutInheritance = game => ({ ...game, fusions: Object.fromEntries(Object.entries(game.fusions)
     .map(([id, { inherited, ...card }]) => [id, card])) })
   assert.deepEqual(withoutInheritance(state), { ...prior, version: SAVE_VERSION, aberrationCopies: {},
-    expeditions: { active: [], cleared: {} }, tutorial: { step: 'done' } })
+    expeditions: { active: [], cleared: {} }, tutorial: { step: 'done' }, squads: emptySquads(), favorites: [] })
   const owlId = 'variant(fusion(buho+buho);aerial)'
   const foxId = 'variant(fusion(zorro+zorro);kitsune)'
   assert.equal(state.inventory[owlId], 1)

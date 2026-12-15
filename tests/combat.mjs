@@ -114,29 +114,71 @@ test("Duración, purificación, periodicidad y resistencia a aturdimiento", () =
   assert.ok(victim.effects.stun);
 });
 
-test("Órdenes cuestan mando, reposicionan, respetan enfriamiento y se reinician", () => {
+test("Los mandos: uno por ronda, tres por combate, se gastan al ejecutarse y cada uno tiene efecto", () => {
   let state = battle(team("mamut","lobo",null,null,"medica"),team("triceratops","buho"));
-  const guard = state.units[0], medic = state.units[2], enemy = state.units.at(-1);
-  const protective = issueOrder(state,"player",{type:"protect",actor:guard.id,target:medic.id});
-  assert.equal(protective.ok,true);
-  const move = issueOrder(protective.state,"player",{type:"move",actor:medic.id,slot:5});
-  assert.ok(move.ok, move.error);
-  assert.equal(issueOrder(move.state,"player",{type:"focus",target:enemy.id}).ok,false);
-  const resolved = resolveRound(move.state);
-  assert.equal(resolved.units.find(unit=>unit.id===medic.id).slot,5);
-  assert.ok(resolved.events.some(event=>event.type==="action" && event.actor===guard.id && event.targets.includes(medic.id)));
-  assert.equal(resolved.commands.player.remaining,2);
+  const enemy = state.units.at(-1), medic = state.units[2];
+  const wall = issueOrder(state,"player",{type:"wall"});
+  assert.ok(wall.ok, wall.error);
+  assert.match(issueOrder(wall.state,"player",{type:"focus",target:enemy.id}).error,/esta ronda/);
+  assert.equal(wall.state.commands.player.remaining,3);
+  let next = resolveRound(wall.state);
+  const shields = next.events.filter(event=>event.type==="shield" && event.tactic);
+  assert.equal(shields.length,3);
+  assert.ok(next.events.findIndex(event=>event.type==="tactic") < next.events.findIndex(event=>event.type==="action"));
+  assert.equal(next.commands.player.remaining,2);
+  assert.deepEqual(next.commands.player.used,[{round:1,type:"wall"}]);
+  assert.deepEqual(next.commands.player.orders,[]);
+
+  // Socorro cura un 35 % y limpia estados negativos.
+  const wounded = next.units.find(unit=>unit.id===medic.id);
+  wounded.hp = 10;
+  applyStatus(next,enemy,wounded,{id:"poison",duration:2,value:3});
+  assert.equal(issueOrder(next,"player",{type:"rescue",target:enemy.id}).ok,false);
+  const rescue = issueOrder(next,"player",{type:"rescue",target:medic.id});
+  assert.ok(rescue.ok, rescue.error);
+  next = resolveRound(rescue.state);
+  const healed = next.events.find(event=>event.type==="heal" && event.tactic);
+  assert.equal(healed.amount,Math.round(wounded.maxHp*.35));
+  assert.ok(next.events.some(event=>event.type==="cleanse" && event.tactic && event.effects.includes("poison")));
+  assert.equal(next.commands.player.remaining,1);
+
+  // Desatar usa la especial aunque esté en recarga y la potencia.
   state = battle(team("thor","lobo"),team("mamut","pulpo"));
-  const actor=state.units[0];
-  const special=issueOrder(state,"player",{type:"special",actor:actor.id});
-  assert.ok(special.ok);
-  const next=resolveRound(special.state);
-  const current=next.units.find(unit=>unit.id===actor.id);
-  assert.ok(next.events.some(event=>event.type==="action" && event.special && event.actor===actor.id));
-  assert.equal(canUse(next,current,current.special),false);
-  assert.equal(issueOrder(next,"player",{type:"special",actor:current.id}).ok,false);
-  applyStatus(next,current,current,{id:"root",duration:2});
-  assert.equal(issueOrder(next,"player",{type:"move",actor:current.id,slot:4}).ok,false);
+  const caster = state.units[0];
+  caster.cooldowns[caster.special] = 9;
+  assert.equal(canUse(state,caster,caster.special),false);
+  const unleash = issueOrder(state,"player",{type:"unleash",target:caster.id});
+  assert.ok(unleash.ok, unleash.error);
+  next = resolveRound(unleash.state);
+  const action = next.events.find(event=>event.type==="action" && event.actor===caster.id);
+  assert.equal(action.skill,caster.special);
+  assert.ok(action.unleashed && action.special);
+  assert.equal(next.commands.player.remaining,2);
+  // Si la criatura no llega a actuar, el mando se recupera.
+  const stunned = issueOrder(state,"player",{type:"unleash",target:caster.id}).state;
+  stunned.units[0].effects.stun = { source:stunned.units.at(-1).id, value:0, until:5 };
+  assert.equal(resolveRound(stunned).commands.player.remaining,3);
+
+  // Sin mandos restantes no se pueden reservar más.
+  const empty = { ...state, commands:{ ...state.commands, player:{ remaining:0, orders:[], used:[] } } };
+  assert.match(issueOrder(empty,"player",{type:"wall"}).error,/No te quedan/);
+});
+
+test("Asalto concentrado aumenta el daño contra el rival marcado", () => {
+  const state = battle(team("lobo"),team("mamut"));
+  const [wolf, mammoth] = state.units;
+  const hitOnce = orders => {
+    const copy = { ...structuredClone(state), commands:{ ...state.commands, player:{ remaining:3, orders, used:[] } } };
+    const target = copy.units[1];
+    applyEffect(copy,copy.units[0],target,{type:"damage",kind:"physical",factor:1});
+    const event = copy.events.filter(entry=>entry.type==="damage").at(-1);
+    return event.amount + event.absorbed;
+  };
+  const plain = hitOnce([]);
+  const focused = hitOnce([{type:"focus",target:mammoth.id}]);
+  assert.ok(focused > plain, `${focused} > ${plain}`);
+  assert.ok(Math.abs(focused/plain - 1.25) < .12);
+  assert.equal(wolf.side,"player");
 });
 
 test("La iniciativa usa agilidad, y cada criatura completa como máximo una acción principal", () => {
@@ -162,20 +204,20 @@ test("Victoria, derrota y empate al límite producen un resultado explícito", (
   assert.deepEqual(result,{winner:null,reason:"limit",rounds:1});
 });
 
-test("Los bots usan la misma economía de mando y el resultado se reproduce por semilla", () => {
+test("Los bots gastan mandos según la dificultad y el resultado se reproduce por semilla", () => {
   const initial=battle(team("mamut","lobo","buho",null,"medica","alquimista"),trainingOpponent("tide","hard",10),{seed:8});
   assert.equal(planBot(initial,"beginner"),initial);
-  const normal=planBot(initial,"normal");
-  const expert=planBot(initial,"hard");
-  assert.ok(normal.commands.enemy.orders.length <= 1);
-  assert.ok(expert.commands.enemy.orders.length > 0 && expert.commands.enemy.orders.length <= 2);
-  for (const difficulty of ["beginner","normal","hard"]) {
+  for (const [difficulty, budget] of [["beginner",0],["normal",2],["hard",3]]) {
     const first=simulateCombat(initial,{enemy:difficulty});
     const again=simulateCombat(initial,{enemy:difficulty});
     assert.deepEqual(first,again);
     assert.ok(first.result && first.result.rounds <= 30);
+    assert.ok(first.commands.enemy.used.length <= budget);
+    assert.ok(new Set(first.commands.enemy.used.map(entry=>entry.round)).size === first.commands.enemy.used.length);
     assert.deepEqual(advanceCombat(initial,difficulty), resolveRound(planBot(initial,difficulty),difficulty));
   }
+  const hard=simulateCombat(initial,{enemy:"hard",player:"hard"});
+  assert.ok(hard.commands.player.used.length > 0);
 });
 
 test("Las cartas históricas se adaptan y el entrenamiento deja idéntico el guardado", () => {
