@@ -1,7 +1,8 @@
 import { CARDS } from "./catalog.js";
 import { getCreatureConcept, inheritCreatureConcept } from "./creature-concepts.js";
 
-import { additionalSpecies, divineOption, VOCATIONS } from "./fusion-interpretations.js";
+import { additionalSpecies, divineOption, FEMININE_CARDS, VOCATION_TITLES, VOCATIONS } from "./fusion-interpretations.js";
+import { cardEpithet } from "./fusion-names.js";
 import { artStatus, buildArtBrief, resolvePortraitAsset } from "./fusion-art-registry.js";
 import { expansionOptions } from "./fusion-expansion.js";
 
@@ -117,6 +118,35 @@ const ALCHEMICAL_MAMMOTH = [
 ];
 
 const has = (concept, tag) => concept.tags.includes(tag);
+const epithet = card => cardEpithet(card, id => species.get(id));
+const capitalize = text => text ? text[0].toLocaleUpperCase("es") + text.slice(1) : text;
+// Cada fuente da un nombre propio a su elemento: la brasa del dragón no es el
+// ascua del fénix aunque ambas sean fuego.
+const ELEMENT_NOUNS = { dragon: "Brasa", fenix: "Ascua", herrera: "Chispa", thor: "Centella", quetzalcoatl: "Céfiro",
+  sirena: "Marea", pulpo: "Tinta", megalodon: "Abismo", mago: "Runa", ajolote: "Manantial", anubis: "Sombra", atenea: "Égida" };
+const PROFESSION_IDS = new Set(["civil", "obrero", "alquimista", "mago", "abogado", "medica", "herrera", "cartografa", "musico", "arquitecta"]);
+function feminine(card) {
+  if (FEMININE_CARDS.has(card.id)) return true;
+  const job = (card.lineage ?? []).find(id => PROFESSION_IDS.has(id));
+  return Boolean(job && FEMININE_CARDS.has(job));
+}
+function vocationTitle(vocation, jobCard) {
+  const entry = VOCATION_TITLES[vocation];
+  if (!entry) return capitalize(`especialista en ${vocation}`);
+  return feminine(jobCard) ? entry[1] : entry[0];
+}
+// "su hocico rastreador" / "sus colmillos curvos"
+function lineageMark(feature) {
+  const plural = /s$/.test(feature.split(" ")[0]);
+  return `${plural ? "Sus" : "Su"} ${feature} ${plural ? "delatan" : "delata"} de qué linaje viene.`;
+}
+function bodyNote(body, bodyCard) {
+  if (has(body, "winged")) return "Si hace falta, despliega las alas y llega antes que nadie.";
+  if (AQUATIC_BODIES.has(body.anatomy)) return "Trabaja igual de bien bajo el agua que en tierra.";
+  if (["large", "colossal"].includes(body.size)) return `Con la fuerza de ${bodyCard.name}, carga con el equipo de todo el grupo.`;
+  if (has(body, "stealth") || has(body, "tracker")) return "Se mueve sin ruido y encuentra caminos que otros no ven.";
+  return "";
+}
 const any = (concepts, tag) => concepts.some(concept => has(concept, tag));
 const form = (concept, fields) => ({
   anatomy: concept.anatomy, size: concept.size, intelligence: concept.intelligence, ...fields
@@ -124,19 +154,22 @@ const form = (concept, fields) => ({
 
 function vocationalOptions(jobCard, bodyCard, job, body) {
   const vocation = job.profession ?? jobCard.name.toLowerCase();
-  const [title, role, activity, tradeGear, utility] = VOCATIONS[vocation] ??
-    [`Especialista de ${vocation}`, job.role ?? "logistics", "aplica su oficio en terreno difícil", job.tools.join(", "), job.utility];
-  const feature = body.features[0] ?? "constitución heredada";
+  const [, role, , tradeGear, utility] = VOCATIONS[vocation] ??
+    [null, job.role ?? "logistics", null, job.tools.join(", "), job.utility];
+  const activity = VOCATION_TITLES[vocation]?.[2] ?? `aplica su oficio de ${vocation} en terreno difícil`;
+  const feature = body.features[0] ?? "la constitución de su linaje";
   const beastkin = has(body, "canid") && ["medicina", "cartografía", "oficios civiles"].includes(vocation);
   const flyingRescue = vocation === "medicina" && has(body, "winged");
-  const titleForBody = flyingRescue ? "Rescatista de altura" : title;
-  const aid = flyingRescue ? "vuela hasta heridos aislados y baja un arnés de evacuación desde un saliente" : activity;
+  const title = flyingRescue ? "Rescatista" : vocationTitle(vocation, jobCard);
+  const where = epithet(bodyCard);
+  const aid = flyingRescue ? "vuela hasta los heridos aislados y los baja en un arnés de evacuación" : activity;
   const tools = flyingRescue ? ["arnés de evacuación","vendas"] : job.tools;
+  const note = flyingRescue ? "" : bodyNote(body, bodyCard);
   const results = [
     variant(flyingRescue ? "air-rescue" : beastkin ? "field-kin" : "trade-specialist",
       beastkin ? "kin" : "anthropomorphic", "uncommon", flyingRescue ? "winged-medic" : beastkin ? "kin" : "humanoid",
-      `${titleForBody} · ${bodyCard.name}`,
-      `${jobCard.name} aporta ${vocation}. La criatura ${aid}; su anatomía conserva ${feature} del linaje de ${bodyCard.name}.`,
+      `${title} ${where}`,
+      `${flyingRescue ? `${feminine(jobCard) ? "Esta descendiente" : "Este descendiente"} de ${bodyCard.name} ${aid}` : `${feminine(jobCard) ? "Esta descendiente" : "Este descendiente"} de ${bodyCard.name} camina erguido y ${aid}`}. ${lineageMark(feature)}${note ? " " + note : ""}`,
       { anatomy: "humanoid", intelligence: "sapient", profession: vocation, role,
         features: [feature, "manos articuladas"], tools, utility: flyingRescue ? ["heal","transport","survival"] : utility,
         tags: ["profession", "manipulator", ...(flyingRescue ? ["winged"] : [])] },
@@ -146,25 +179,25 @@ function vocationalOptions(jobCard, bodyCard, job, body) {
     ["quadruped", "reptilian"].includes(body.anatomy);
   if (groundCarrier && ["equipment", "construction", "alchemy"].some(tag => has(job, tag))) {
     const tools = job.tools.length ? job.tools.join(" y ") : "herramientas de campaña";
-    results.push(variant("workshop", "carrier", "rare", "laboratory", `Taller itinerante de ${vocation}`,
-      `${bodyCard.name} transporta ${tools} en una plataforma baja y reparte su peso entre las patas. Un equipo aplica el oficio de ${jobCard.name} durante las paradas.`,
+    results.push(variant("workshop", "carrier", "rare", "laboratory", `${bodyCard.name} taller ${epithet(jobCard)}`,
+      `${bodyCard.name} lleva sobre el lomo una plataforma con ${tools}. En cada parada, el equipo de ${jobCard.name} monta el taller entre sus patas y trabaja hasta que vuelve a ponerse en marcha.`,
       form(body, { structure: "workshop", role: "logistics", secondaryRole: role, tools: job.tools,
         tags: ["carrier", "profession"], utility: ["transport", ...job.utility, "logistics"] })));
   }
   if (has(job, "smithing") && has(body, "armored")) {
-    results.push(variant("living-alloy", "construct", "rare", "construct", `Forja de Placas · ${bodyCard.name}`,
-      `Las placas de ${bodyCard.name} se funden en articulaciones de acero. La criatura artificial usa su lomo como yunque y vierte escoria por la cola.`,
+    results.push(variant("living-alloy", "construct", "rare", "construct", `Yunque viviente ${where}`,
+      `Las placas de ${bodyCard.name} se fundieron en articulaciones de acero. Usa el lomo como yunque y la cola deja caer escoria todavía al rojo.`,
       { anatomy:"construct", nature:"artificial", role:"guardian", materials:["acero","escoria"],
         features:["lomo de yunque","articulaciones laminadas"], utility:["craft","protect"], capabilities:["shield"] }));
   }
   if (vocation === "arquitectura" && body.size === "colossal" && has(body, "carrier")) {
-    results.push(variant("mobile-borough", "carrier", "rare", "settlement", `Barrio de Contrapeso · ${bodyCard.name}`,
-      `La estructura de ${jobCard.name} reparte una hilera de viviendas habitables a ambos lados del lomo de ${bodyCard.name}. Las pasarelas solo se despliegan con el animal arrodillado.`,
+    results.push(variant("mobile-borough", "carrier", "rare", "settlement", `Barrio errante ${where}`,
+      `Sobre el lomo de ${bodyCard.name} hay una hilera de casas diseñadas por ${jobCard.name}. Las pasarelas solo se despliegan cuando el animal se arrodilla.`,
       form(body,{role:"logistics",structure:"settlement",tools:["pasarelas","contrapesos"],utility:["transport","supply","logistics"]})));
   }
   if (has(job, "magic") && ["quadruped", "avian", "reptilian", "serpentine"].includes(body.anatomy)) {
-    results.push(variant("enchanted", "transmutation", "rare", "transmuted", `Custodio transmutado · ${bodyCard.name}`,
-      `Las inscripciones de ${jobCard.name} se integran en el cuerpo de ${bodyCard.name}. Se encienden con su movimiento y desvían parte de los golpes.`,
+    results.push(variant("enchanted", "transmutation", "rare", "transmuted", `${bodyCard.name} ${feminine(bodyCard) ? "rúnica" : "rúnico"} ${epithet(jobCard)}`,
+      `Las runas de ${jobCard.name} quedaron grabadas en el cuerpo de ${bodyCard.name}. Se encienden cuando se mueve y desvían parte de los golpes que recibe.`,
       form(body, { nature: "mythic", role: "guardian", secondaryRole: "mage",
         materials: ["runas minerales"], tags: ["magic", "armored"], capabilities: ["shield"], utility: ["protect"] })));
   }
@@ -187,9 +220,10 @@ function sameSpeciesOption(card, concept) {
         tags: ["winged"], capabilities: ["piercing"], utility: ["explore", "survival"] }));
   }
   if (concept.profession && VOCATIONS[concept.profession]) {
-    const [title, role, activity, gear, utility] = VOCATIONS[concept.profession];
-    return variant("mastery", "evolution", "uncommon", "humanoid", `${title} de las Dos Escuelas`,
-      `Dos tradiciones de ${card.name} enseñan el mismo oficio desde perspectivas distintas. Su especialista ${activity}.`,
+    const [, role, , gear, utility] = VOCATIONS[concept.profession];
+    const activity = VOCATION_TITLES[concept.profession]?.[2] ?? "domina su oficio";
+    return variant("mastery", "evolution", "uncommon", "humanoid", `${vocationTitle(concept.profession, card)} de las Dos Escuelas`,
+      `Aprendió el oficio de ${card.name} con dos maestros que nunca estaban de acuerdo y se quedó con lo mejor de cada uno. Ahora ${activity}.`,
       form(concept, { profession: concept.profession, role, utility, tools: concept.tools,
         features: ["manos articuladas"] }),
       `Maestro de ${concept.profession} con ${gear}. Representar cómo ${activity}.`);
@@ -211,8 +245,8 @@ function symbioticOption(a, b, ac, bc) {
   const mixedHabitat = AQUATIC_BODIES.has(ac.anatomy) !== AQUATIC_BODIES.has(bc.anatomy);
   if (mixedHabitat) {
     const [water, land] = AQUATIC_BODIES.has(ac.anatomy) ? [a, b] : [b, a];
-    return variant("shore-carrier", "symbiosis", "uncommon", "shore-carrier", `Vigía de Dos Orillas · ${land.name}`,
-      `El organismo de ${water.name} habita una cámara húmeda del cuerpo de ${land.name}. La cámara detecta vibraciones y el portador puede cruzar tierra firme sin que se seque.`,
+    return variant("shore-carrier", "symbiosis", "uncommon", "shore-carrier", `${land.name} ${epithet(water)}`,
+      `${water.name} vive en una cámara húmeda dentro del cuerpo de ${land.name}. Desde ahí siente cada vibración del suelo, y su portador cruza tierra firme sin que se seque.`,
       { anatomy: (land === a ? ac : bc).anatomy, bodySource: land.lineage[0], nature: "symbiotic", role: "logistics", secondaryRole: "controller",
         features: ["cámara húmeda protegida"], tags: ["symbiosis", "amphibious"],
         capabilities: ["empower", "slow"], utility: ["explore", "protect"] });
@@ -270,13 +304,14 @@ const JOINT_ROLE_PRIORITY = { healer: 0, guardian: 1, logistics: 2, mage: 3, con
 function jointProfession(a, b, ac, bc) {
   const vocations = [[a, ac], [b, bc]].map(([card, concept]) => {
     const data = VOCATIONS[concept.profession];
-    return { card, concept, activity: data?.[2] ?? "aplica " + concept.profession,
+    return { card, concept, activity: VOCATION_TITLES[concept.profession]?.[2] ?? data?.[2] ?? "aplica " + concept.profession,
+      infinitive: VOCATION_TITLES[concept.profession]?.[3] ?? "practicar " + concept.profession,
       role: data?.[1] ?? concept.role ?? "logistics" };
   }).sort((first, second) => (JOINT_ROLE_PRIORITY[first.role] ?? 7) - (JOINT_ROLE_PRIORITY[second.role] ?? 7));
   const [primary, secondary] = vocations;
   const profession = `${ac.profession} y ${bc.profession}`;
-  return variant("joint-workshop", "profession", "uncommon", "humanoid", `Taller compartido · ${a.name} y ${b.name}`,
-    `En el taller, ${primary.card.name} aporta el método con el que la criatura ${primary.activity}. Con el equipo de ${secondary.card.name}, también ${secondary.activity}.`,
+  return variant("joint-workshop", "profession", "uncommon", "humanoid", `Gremio ${epithet(primary.card)} y ${epithet(secondary.card).replace(/^de(l)? /, (m, l) => l ? "del " : "de ")}`,
+    `Un taller donde ${primary.card.name} y ${secondary.card.name} comparten oficio. De uno aprendió a ${primary.infinitive}; del otro, a ${secondary.infinitive}. Juntos resuelven encargos que ninguno aceptaría por separado.`,
     { anatomy: "humanoid", intelligence: "sapient", role: primary.role, secondaryRole: secondary.role,
       profession, tools: [...primary.concept.tools.slice(0, 1), ...secondary.concept.tools.slice(0, 1)],
       knowledge: [...primary.concept.knowledge.slice(0, 1), ...secondary.concept.knowledge.slice(0, 1)],
@@ -308,15 +343,18 @@ function interpretations(a, b, classic) {
       && concepts.some(concept => has(concept, "reptile") || has(concept, "tracker"))) {
     const flyer = has(ac, "winged") ? a : b;
     const other = flyer === a ? b : a;
-    results.push(variant("aerial", "hybrid", "uncommon", "aerial", `Planeador de ${other.name}`,
-      `Las alas heredadas de ${flyer.name} sostienen una forma aligerada de ${other.name}. Los tendones de las alas cierran el perfil al aterrizar.`,
+    results.push(variant("aerial", "hybrid", "uncommon", "aerial", `${other.name} ${feminine(other) ? "alada" : "alado"} ${epithet(flyer)}`,
+      `Un ${other.name} de huesos ligeros que heredó las alas de ${flyer.name}. Planea entre riscos y las pliega pegadas al cuerpo justo antes de aterrizar.`,
       { anatomy: "avian", size: "medium", features: ["tendones de ala reforzados", "huesos ligeros"],
         tags: ["winged"], role: "marksman", utility: ["explore"], capabilities: ["piercing"] }));
   }
   const element = concepts.flatMap(concept => concept.affinities)[0];
   if (element && any(concepts, "magic")) {
-    results.push(variant("elemental", "element", "rare", "elemental", `Foco de ${element} · ${classic.name}`,
-      `La afinidad de ${element} toma cuerpo alrededor de un núcleo que combina las formas de ${a.name} y ${b.name}. El núcleo recompone la envoltura cuando se dispersa.`,
+    const source = concepts[0].affinities.includes(element) ? a : b;
+    const other = source === a ? b : a;
+    const noun = ELEMENT_NOUNS[source.lineage?.[0] ?? source.id] ?? capitalize(element);
+    results.push(variant("elemental", "element", "rare", "elemental", `${noun} viviente ${epithet(other)}`,
+      `Un núcleo de ${element} con la silueta de ${a.name} y ${b.name}. Si un golpe lo dispersa, vuelve a reunirse alrededor del núcleo en pocos segundos.`,
       { nature: "elemental", anatomy: "construct", role: "mage", secondaryRole: "controller",
         affinities: [element], features: ["núcleo de cohesión"], tags: ["magic"],
         materials: [element], capabilities: ["area", "weaken"], utility: ["events", "research"] }));

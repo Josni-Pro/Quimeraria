@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { CARDS, RECIPES } from '../docs/catalog.js'
 import { CONCEPT_LIMITS, getCreatureConcept, inheritCreatureConcept } from '../docs/creature-concepts.js'
-import {
+import { getInheritance,
   CAPABILITY_FAMILIES, COMBAT_ROLES, COMBAT_STATS, PROFILE_RULES, UTILITY_FAMILIES, getCreatureProfiles,
 } from '../docs/creature-profiles.js'
 import {
@@ -87,15 +87,29 @@ function verifyProfiles(card) {
   assert.ok(primary, card.id)
   const secondary = combat.secondaryRole ? COMBAT_ROLES[combat.secondaryRole] : null
   if (combat.secondaryRole) assert.ok(secondary && combat.secondaryRole !== combat.role)
-  const budget = PROFILE_RULES.baseBudgets[card.generation] + PROFILE_RULES.rarityBudgets[card.rarity]
-  assert.equal(combat.powerBudget, budget)
+  const base = PROFILE_RULES.baseBudgets[card.generation] + PROFILE_RULES.rarityBudgets[card.rarity]
+  const budget = combat.powerBudget
+  const inherited = getInheritance(card)
+  // Una quimera exitosa puede superar el presupuesto de su generación para
+  // mejorar de forma visible a su progenitor más fuerte.
+  if (inherited) assert.ok(budget >= base && budget > inherited.best, card.id)
+  else assert.equal(budget, base)
   assert.equal(combat.deploymentCost, PROFILE_RULES.deploymentByGeneration[card.generation])
   assert.deepEqual(Object.keys(combat.stats).sort(), Object.keys(COMBAT_STATS).sort())
   assert.equal(Object.values(combat.stats).reduce((sum, stat) => sum + stat, 0), budget)
-  for (const value of Object.values(combat.stats)) {
+  for (const [stat, value] of Object.entries(combat.stats)) {
     assert.ok(Number.isInteger(value))
-    assert.ok(value >= Math.floor(budget * PROFILE_RULES.minStatShare))
-    assert.ok(value <= Math.floor(budget * PROFILE_RULES.maxStatShare))
+    if (inherited) {
+      assert.ok(value >= inherited.min[stat], `${card.id}: ${stat} por debajo del progenitor más débil`)
+      assert.ok(value <= Math.ceil(budget * 0.4))
+    } else {
+      assert.ok(value >= Math.floor(budget * PROFILE_RULES.minStatShare))
+      assert.ok(value <= Math.floor(budget * PROFILE_RULES.maxStatShare))
+    }
+  }
+  if (inherited) {
+    const better = Object.entries(combat.stats).filter(([stat, value]) => value > inherited.max[stat])
+    assert.ok(better.length >= 2, `${card.id}: al menos dos atributos deben superar al mejor progenitor`)
   }
   assert.ok(combat.capabilities.length <= PROFILE_RULES.maxCombatCapabilities)
   for (const capability of combat.capabilities) {
@@ -427,7 +441,10 @@ test('Registro, fichas y retratos comparten referencias reales', () => {
 test('Una partida real del motor anterior conserva variantes fuera del sorteo futuro', () => {
   const prior = JSON.parse(readFileSync(new URL('./fixtures/quimeraria-v3-before-refinement.json', import.meta.url)))
   const state = loadGame(prior)
-  assert.deepEqual(state, { ...prior, version: SAVE_VERSION, aberrationCopies: {} })
+  const withoutInheritance = game => ({ ...game, fusions: Object.fromEntries(Object.entries(game.fusions)
+    .map(([id, { inherited, ...card }]) => [id, card])) })
+  assert.deepEqual(withoutInheritance(state), { ...prior, version: SAVE_VERSION, aberrationCopies: {},
+    expeditions: { active: [], cleared: {} }, tutorial: { step: 'done' } })
   const owlId = 'variant(fusion(buho+buho);aerial)'
   const foxId = 'variant(fusion(zorro+zorro);kitsune)'
   assert.equal(state.inventory[owlId], 1)

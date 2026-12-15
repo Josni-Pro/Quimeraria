@@ -1,6 +1,20 @@
 # Quimeraria
 
-Juego de cartas que combina personas, animales actuales, especies extintas, criaturas míticas y deidades. La colección inicial contiene seis cartas y 120 óbolos. La Forja revela el resultado después de confirmar la fusión. Las expediciones otorgan óbolos y los sobres añaden cartas al inventario. Alquimia convierte las aberraciones de fusiones fallidas en oportunidades de recuperar sus linajes.
+Juego de cartas que combina personas, animales actuales, especies extintas, criaturas míticas y deidades. La colección inicial contiene seis cartas y 120 óbolos. Un tutorial opcional de tres pasos regala un Alquimista y un Lobo extra, garantiza la primera quimera y guía la compra del primer sobre y la primera expedición. Saltarlo conserva los óbolos iniciales.
+
+El juego tiene cinco secciones: **Forja** (con **Alquimia** dentro), **Colección**, **Sobres**, **Expediciones** y **Arena**. Las expediciones y la Arena sirven para poner en uso las cartas y ganar óbolos para más sobres.
+
+## Atributos
+
+Todas las cartas usan los mismos seis atributos en la Arena, en las expediciones y en las fichas: Vitalidad (vida), Fuerza (daño físico), Defensa (reduce daño físico y refuerza escudos), Agilidad (iniciativa), Magia (daño mágico y curaciones) y Resistencia (reduce daño mágico y desgaste). El **poder total** es su suma. Los valores de Fuerza, Guardia e Ingenio del catálogo siguen existiendo como datos internos que orientan el reparto, pero ya no se muestran.
+
+Una quimera exitosa siempre se nota mejor que sus progenitores: su poder total supera al del progenitor más fuerte entre un 12 % y un 25 % según la rareza, al menos dos atributos superan al mejor progenitor y ningún atributo baja del progenitor más débil. Las aberraciones no tienen atributos. `INHERITANCE_RULES` en `docs/creature-profiles.js` ajusta estos márgenes.
+
+## Expediciones y heridas
+
+Las expediciones duran de 5 minutos a 8 horas. Cada ruta pide un atributo y un número de cartas, muestra el poder recomendado y vuelve con óbolos y, según la ruta, cartas base o sobres sellados. El resultado se fija con una semilla al salir, así que recargar no lo cambia. Hay tres equipos a la vez como máximo y la Senda del recolector no necesita cartas, para que nadie se quede sin forma de ganar óbolos. Las rutas están en `EXPEDITION_ROUTES` de `docs/expeditions.js`.
+
+La Arena y las expediciones cansan y hieren. La fatiga oscurece la ilustración, cada nivel de herida añade grietas y una carta fuera de combate se muestra partida en fragmentos. Las cartas se recuperan solas con el tiempo (`REST_RULES` en `docs/health.js`) o se curan al instante desde su ficha pagando óbolos.
 
 ## Ejecutar la versión local
 
@@ -32,11 +46,11 @@ Una fusión fallida sortea una de las aberraciones compatibles con sus dos proge
 1. El motor ordena los dos identificadores de material. Invertirlos conserva la fórmula y el retrato de cada desenlace. Fusionar dos cartas iguales requiere dos copias.
 2. El motor suma un punto si los rasgos coinciden o pertenecen a la misma familia, otro si los atributos principales difieren y otro si las categorías son distintas.
 3. La rareza normal parte de la media de las rarezas de los materiales, redondeada hacia abajo. Sube un grado si la afinidad llega a dos puntos. Una fórmula registrada puede fijar la rareza. El resultado queda a un grado como máximo por encima del mejor material y para una mítica hacen falta dos materiales épicos o míticos.
-4. El motor reparte el presupuesto de atributos de la rareza entre Fuerza, Guardia e Ingenio, ponderando las estadísticas de los dos materiales y la especialidad. Cada atributo recibe al menos 2 puntos y como máximo el 58 % del presupuesto, redondeado hacia arriba.
-5. La quimera conserva hasta tres rasgos. Tiene una habilidad activa, heredada de uno de los materiales o definida por su fórmula. La habilidad da hasta 3 puntos adicionales en expediciones del atributo correspondiente.
+4. El motor reparte un presupuesto interno de aptitudes (Fuerza, Guardia e Ingenio) ponderando las estadísticas de los dos materiales y la especialidad. Cada atributo recibe al menos 2 puntos y como máximo el 58 % del presupuesto, redondeado hacia arriba.
+5. La quimera conserva hasta tres rasgos. Tiene una habilidad activa, heredada de uno de los materiales o definida por su fórmula. La habilidad suma hasta un 30 % a su aporte en las expediciones que piden su atributo (Fuerza → Fuerza, Guardia → Defensa, Ingenio → Magia).
 6. Al confirmar se consumen dos cartas y se añade una. La tarifa se fija con la rareza del material de mayor nivel. Las cartas base son generación 0 y una quimera puede llegar a generación 4. Dos materiales distintos deben tener linajes separados si alguno es una quimera. La Forja aplica 95 % de éxito y 5 % de aberración a toda pareja válida, incluidas dos copias de la misma variante.
 
-| Rareza | Presupuesto de Fuerza, Guardia e Ingenio | Costo de forja si es la mayor rareza de los materiales |
+| Rareza | Presupuesto interno de aptitudes | Costo de forja si es la mayor rareza de los materiales |
 | --- | ---: | ---: |
 | Común | 12 | 18 óbolos |
 | Poco común | 15 | 24 óbolos |
@@ -44,7 +58,7 @@ Una fusión fallida sortea una de las aberraciones compatibles con sus dos proge
 | Épica | 21 | 38 óbolos |
 | Mítica | 24 | 48 óbolos |
 
-El **Arcanolobo** combina el olfato del Lobo con la especialidad del Alquimista. Su fórmula da prioridad a Ingenio y fija la habilidad Olfato alquímico, que añade 3 puntos al resolver expediciones de Ingenio. Su rareza es rara y cuesta 24 óbolos porque su material de mayor rareza, el Alquimista, es poco común.
+El **Arcanolobo** combina el olfato del Lobo con la especialidad del Alquimista. Su fórmula da prioridad a Ingenio y fija la habilidad Olfato alquímico, que suma un 30 % en las expediciones de Magia. Su rareza es rara y cuesta 24 óbolos porque su material de mayor rareza, el Alquimista, es poco común.
 
 ## Variantes, perfiles y diagnóstico
 
@@ -56,17 +70,13 @@ La calidad conceptual reparte 55, 30, 12 y 3 puntos entre común, poco común, r
 
 `docs/creature-concepts.js` registra los aportes del catálogo y limita la herencia a seis aportes inmediatos, con cupos por clase de rasgo. Las reglas filtran la compatibilidad con la anatomía y la función del resultado. `docs/creature-profiles.js` define los roles, las estadísticas y las familias de capacidades reutilizables. Un perfil de combate reparte entre seis atributos el presupuesto de la generación (200, 250, 300, 350 o 400), más 0 a 20 puntos por rareza. El rol principal, el secundario y la naturaleza ajustan la distribución dentro de límites comunes. El costo de despliegue orientativo va de 1 a 5 según la generación. La calidad conceptual queda fuera del cálculo.
 
-El campo de entrenamiento adapta los roles, la movilidad, las afinidades y las capacidades de `getCreatureProfiles(card).combat` al combate por rondas. `getCreatureProfiles(card).utility` expone suministro, transporte, investigación, protección y otras capacidades de utilidad. Las expediciones jugables usan Fuerza, Guardia, Ingenio y las habilidades del catálogo.
+La Arena adapta los roles, la movilidad, las afinidades y las capacidades de `getCreatureProfiles(card).combat` al combate por rondas. `getCreatureProfiles(card).utility` expone suministro, transporte, investigación, protección y otras capacidades de utilidad. Las expediciones usan los mismos seis atributos y las habilidades del catálogo.
 
-Abre `/diagnostics.html` en el mismo servidor local para comparar éxitos y aberraciones, inspeccionar perfiles y descargar cada grupo en JSON. Una variante exitosa puede añadirse como progenitor para explorar generaciones posteriores. El ensayo de esencia permite seleccionar cinco aberraciones de parejas distintas y ejecutar Alquimia en memoria. Abre `/aberraciones.html` para ver las ocho pinturas del piloto.
+Abre `/diagnostics.html` en el mismo servidor local (no se publica) para comparar éxitos y aberraciones, inspeccionar perfiles y descargar cada grupo en JSON. Una variante exitosa puede añadirse como progenitor para explorar generaciones posteriores. El ensayo de esencia permite seleccionar cinco aberraciones de parejas distintas y ejecutar Alquimia en memoria. Abre `/aberraciones.html` para ver las ocho pinturas del piloto.
 
 Las variantes alternativas se representan con SVG locales que emplean siluetas, estructuras y rasgos anatómicos según el concepto. Las convergencias comparten el arte de la especie cuando coincide con el resultado. La fusión clásica y las históricas conservan las pinturas, los retratos WebP y los niveles que les corresponden. El catálogo genera únicamente las parejas consultadas y limita las cachés de variantes y retratos.
 
 La tasa de Forja se configura por separado para G1, G2, G3 y G4. Alquimia garantiza el éxito cuando la esencia conserva al menos una pareja válida. Las reglas, el barrido y la migración están documentados en el informe. [Aberraciones y esencias](ABERRACIONES.md)
-
-## Campo de entrenamiento
-
-Abre **Entrenamiento** en la navegación o `/training.html` en el servidor local. Forma una escuadra de hasta seis criaturas con un máximo de 12 puntos, elige una patrulla y dirige el combate con dos puntos de mando por ronda. La práctica usa copias del inventario y resuelve vitalidad, estados y recargas en memoria. [Reglas y arquitectura](COMBATE-FASE-01.md) · [Ritmo, controles y validación](COMBATE-FASE-02.md)
 
 ## Arena
 
@@ -76,17 +86,13 @@ Abre **Arena** en el menú o `/arena.html` en el servidor local. Elige un contra
 
 La tienda ofrece ocho sobres de cinco a diez cartas base. Los paquetes de cinco y diez reducen el precio total un 5 % y un 10 %, respectivamente. El juego guarda los sobres sellados y permite abrir una compra, todos los de un tipo o todos los almacenados. El Quimérico nuevo reserva una de sus diez plazas para una carta rara o superior. Consulta `/pack-lab.html` para explorar probabilidades y simular aperturas en el servidor local. [Reglas, precios y análisis](SOBRES.md)
 
-## Expediciones
-
-Las expediciones muestran su puntuación antes de salir. Suman el atributo que pide la misión de cada carta, su habilidad si corresponde y una bonificación única si el grupo tiene el rasgo solicitado. La primera victoria puede pagar un extra. Las cartas regresan tras cada intento. La Senda del recolector paga 12 óbolos. Puedes recorrerla con una carta o con el equipo vacío si agotaste las criaturas funcionales de tu inventario.
-
 ## Ampliar el catálogo
 
 - **Añadir una profesión, un animal o una deidad.** Añade una fila a `CARDS` con un identificador único y estable, su familia, rareza, tres atributos, rasgos y habilidad. Usa los presupuestos de la tabla. El identificador también es la clave predeterminada de su ilustración. La carta entra automáticamente en los sobres que admiten esa rareza y familia y recibe fusiones con todo el catálogo.
-- **Añadir un rasgo.** Decláralo en `TRAITS`. Su familia agrupa rasgos afines para la Forja. Para usarlo en un reto, asigna su clave a `trait` y la cantidad de puntos a `traitBonus` en `MISSIONS`.
+- **Añadir un rasgo.** Decláralo en `TRAITS`. Su familia agrupa rasgos afines para la Forja. Para usarlo en un reto, asigna su clave a `trait` en una ruta de `EXPEDITION_ROUTES`; el equipo que lo tenga suma un 15 %.
 - **Añadir una habilidad.** Declárala en `ABILITIES` con un atributo y una bonificación de 1 a 3. Después referencia su identificador en las cartas y fórmulas que la utilicen.
 - **Registrar una fórmula.** Añade una entrada a `RECIPES` con dos identificadores de material y el nombre del resultado. Puedes definir descripción, rareza, habilidad, ilustración y rasgos destacados. `specialization` acepta un atributo y un peso de 0 a 6 que ajusta la distribución de puntos sin cambiar el presupuesto.
-- **Añadir un sobre o una ruta.** Usa una nueva entrada de `SHOP_PACKS` en `docs/pack-config.js` o de `MISSIONS` en `docs/catalog.js`. Cada peso positivo del sobre necesita al menos una carta compatible con la rareza y familia indicadas. Mantén accesible la Senda del recolector al ajustar precios y recompensas.
+- **Añadir un sobre o una ruta.** Usa una nueva entrada de `SHOP_PACKS` en `docs/pack-config.js` o de `EXPEDITION_ROUTES` en `docs/expeditions.js`. Cada peso positivo del sobre necesita al menos una carta compatible con la rareza y familia indicadas. Mantén accesible la Senda del recolector al ajustar precios y recompensas.
 - **Mantener compatibilidad.** Conserva los identificadores publicados. Las quimeras descubiertas se guardan con sus propios atributos y habilidad. Si vas a eliminar cartas, renombrar identificadores o cambiar el esquema de guardado, añade una migración en `loadGame`.
 
 Por ejemplo, una profesión nueva que reutiliza rasgos y habilidad existentes se añade a `CARDS` con una sola entrada de datos.
@@ -144,16 +150,16 @@ node --test tests/combat.mjs
 node --test tests/playback.mjs
 node --test tests/packs.mjs
 node --test tests/arena.mjs
+node --test tests/health.mjs
+node --test tests/expeditions.mjs
 ```
 
-Las pruebas cubren probabilidades y progresión, ilustraciones y linajes, migración de partidas, consumo de recursos y recuperación de una revelación pendiente. Tras ajustar los costos, revisa la distribución de rarezas, la garantía de los sobres y la recuperación de moneda.
+Las pruebas cubren probabilidades y progresión, la mejora de las quimeras, el tutorial, las expediciones por tiempo, ilustraciones y linajes, migración de partidas, consumo de recursos y recuperación de una revelación pendiente. Tras ajustar los costos, revisa la distribución de rarezas, la garantía de los sobres y la recuperación de moneda.
 
 ## Publicación
 
-GitHub Pages sirve la carpeta `/docs` de la rama configurada. Las rutas son relativas para que el juego también funcione bajo el nombre del repositorio. Para preparar el artefacto estático de Sites, ejecuta `node scripts/build-static.mjs`. Este comando copia la versión de `docs` en `dist`.
+`node scripts/build-static.mjs` copia `docs/` en `dist/` y quita las páginas de desarrollo (diagnóstico, laboratorio de sobres, galerías de lotes y herramientas de prueba). Falla si una página pública enlaza alguna de ellas.
 
-## Santuario de recuperación
+El flujo `.github/workflows/pages.yml` ejecuta las pruebas, prepara `dist/` y lo publica en GitHub Pages en cada cambio de `main`. Para usarlo hay que elegir una sola vez **Settings → Pages → Build and deployment → Source: GitHub Actions**. Así el público solo ve el juego.
 
-El Santuario permite consultar el estado de cada ejemplar, asignar especialistas y recuperar sin costo a toda la escuadra. La Arena aplica fatiga y heridas persistentes después de cada encuentro. El entrenamiento usa los perfiles originales en una simulación independiente.
-
-Consulta las [reglas, balance y validación](SANTUARIO.md).
+En local, `docs/diagnostics.html` incluye herramientas de prueba: expediciones rápidas, terminar las expediciones en curso, +500 óbolos, curar todas las cartas y empezar una partida nueva.

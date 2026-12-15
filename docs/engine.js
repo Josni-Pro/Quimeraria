@@ -1,8 +1,9 @@
 import { chooseMaterials, removeInstances, restoreLegacyCopies } from "./creature-instances.js";
 import { restoreHealth } from "./health.js";
 import {
-  ABILITIES, CARDS, ECONOMY, MISSIONS, RARITIES, RECIPES, STATS, STARTER, TRAITS
+  ABILITIES, CARDS, ECONOMY, RARITIES, RECIPES, STATS, STARTER, TRAITS
 } from "./catalog.js";
+import { EXPEDITION_ROUTES, restoreExpeditions } from "./expeditions.js";
 import { nameFusion } from "./fusion-names.js";
 import { ABERRATION_DEFECTS, ALCHEMY, ANIMATION_MODES, fusionRates } from "./game-config.js";
 import { decorateClassicFusion, selectVariant, variantIdentity, variantsFor } from "./fusion-variants.js";
@@ -13,9 +14,9 @@ import { getLegacyPackOdds, getShopPackOdds, rollLegacyPack, sample } from "./pa
 import { historicalPack, packDefinition } from "./pack-config.js";
 import { restorePackData } from "./pack-transactions.js";
 import { restoreArena } from "./arena-records.js";
-import { COMBAT_STATS } from "./creature-profiles.js";
+import { COMBAT_STATS, setParentResolver } from "./creature-profiles.js";
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const MAX_GENERATION = ALCHEMY.maxGeneration;
 
 const STAT_KEYS = Object.keys(STATS);
@@ -28,7 +29,9 @@ const BASE_CARDS = new Map(CARDS.map(card => [card.id, {
   ...card, generation: 0, parents: [], lineage: [card.id]
 }]));
 const RECIPE_BY_PARENTS = new Map(RECIPES.map(recipe => [fusionId(...recipe.parents), recipe]));
-const MISSION_BY_ID = new Map(MISSIONS.map(mission => [mission.id, mission]));
+const MISSION_BY_ID = new Map(EXPEDITION_ROUTES.map(route => [route.id, route]));
+export const TUTORIAL_GIFT = Object.freeze({ alquimista: 1, lobo: 1 });
+export const TUTORIAL_STEPS = Object.freeze(["welcome", "forge", "shop", "expedition", "done"]);
 
 function pairId(kind, ...ids) {
   return `${kind}(${ids.sort().join("+")})`;
@@ -98,8 +101,31 @@ export function createGame() {
     pendingReveal: null,
     sequence: 0,
     settings: { animation: "full" },
+    expeditions: { active: [], cleared: {} },
+    tutorial: { step: "welcome" },
     stats: { packs: 0, fusions: 0, fusionFailures: 0, essencesCreated: 0, essencesUsed: 0, expeditions: 0, won: 0, missions: {} }
   };
+}
+
+export function tutorialStep(state) {
+  return TUTORIAL_STEPS.includes(state?.tutorial?.step) ? state.tutorial.step : "done";
+}
+
+// El tutorial regala dos cartas para que la primera fusión no deje la
+// colección más pequeña. Saltarlo conserva los óbolos iniciales.
+export function startTutorial(state) {
+  if (tutorialStep(state) !== "welcome") return error("El tutorial ya comenzó.");
+  return { ok: true, state: { ...state, tutorial: { step: "forge" },
+    inventory: inventoryAfter(state, [], Object.entries(TUTORIAL_GIFT).flatMap(([id, n]) => Array(n).fill(id))) } };
+}
+
+export function skipTutorial(state) {
+  return { ok: true, state: { ...state, tutorial: { step: "done" } } };
+}
+
+export function advanceTutorial(state, from, to) {
+  if (tutorialStep(state) !== from || !TUTORIAL_STEPS.includes(to)) return { ok: true, state };
+  return { ok: true, state: { ...state, tutorial: { step: to } } };
 }
 
 export function getCard(id, state) {
@@ -318,11 +344,12 @@ function fusionQuote(state,idA,idB,copyIds) {
   if (invalid) return error(invalid);
   if (!hasSelection(state, [idA, idB])) return error("Necesitas una copia disponible por cada material.");
   const instances = chooseMaterials(state,[idA,idB],copyIds);
-  if (!instances) return error("Un ejemplar seleccionado está en Arena o ya no está disponible.");
+  if (!instances) return error("Un ejemplar seleccionado está en la Arena, de expedición o ya no está disponible.");
   const cost = ECONOMY.fusionCosts[Math.max(a.rarity, b.rarity)];
   const generation = fusionGeneration(a, b);
+  const rates = tutorialStep(state) === "forge" ? { successRate: 1, aberrationRate: 0 } : fusionRates(generation);
   return {
-    ok:true,cost,affordable:state.coins>=cost,generation,...fusionRates(generation),instances
+    ok:true,cost,affordable:state.coins>=cost,generation,...rates,instances
   };
 }
 
@@ -335,7 +362,7 @@ export function inspectFusionVariants(state, idA, idB) {
   const [a, b] = [idA, idB].sort().map(id => getCard(id, state));
   const invalid = checkParents(a, b, { allowIdenticalFusion: true });
   if (invalid) return error(invalid);
-  return { ok: true, variants: variantsFor(a, b, createFusion(a, b).card) };
+  return { ok: true, variants: variantsFor(a, b, createFusion(a, b).card).map(card => withInheritance(card, a, b)) };
 }
 
 export function inspectAberrationVariants(state, idA, idB) {
@@ -345,11 +372,22 @@ export function inspectAberrationVariants(state, idA, idB) {
   return { ok: true, variants: aberrationsFor(a, b, fusionGeneration(a, b)) };
 }
 
-function successfulFusion(state, a, b, rng, origin) {
+// Las quimeras mejoran a partir de los atributos de sus progenitores. El motor
+// recuerda cada quimera conocida para que los perfiles puedan consultarlos.
+const KNOWN_FUSIONS = new Map();
+setParentResolver(id => BASE_CARDS.get(id) ?? KNOWN_FUSIONS.get(id) ?? null);
+
+export function withInheritance(card) {
+  if (card?.category === "fusion" && !KNOWN_FUSIONS.has(card.id)) KNOWN_FUSIONS.set(card.id, card);
+  return card;
+}
+
+function successfulFusion(state, a, b, rng, origin, { guided = false } = {}) {
   const original = createFusion(a, b);
-  const selected = selectVariant(variantsFor(a, b, original.card), sample(rng));
+  const variants = variantsFor(a, b, original.card);
+  const selected = guided ? variants.find(item => item.variantKey === "classic") ?? variants[0] : selectVariant(variants, sample(rng));
   const { probability, ...card } = selected;
-  return { ...original, card: getCard(card.id, state) ?? { ...card, origin } };
+  return { ...original, card: getCard(card.id, state) ?? withInheritance({ ...card, origin }, a, b) };
 }
 
 function updateCopies(previous, inventory, materials, cardId, copy) {
@@ -368,6 +406,7 @@ function updateCopies(previous, inventory, materials, cardId, copy) {
 
 function commitFusion(state, result, { materials = [], instances = [], paid = 0, essenceId = null }) {
   const { card } = result;
+  withInheritance(card);
   const failed = card.category === "aberration";
   const outcome = failed ? "aberration" : "success";
   const portraitLevel = failed ? 1 : Math.min(MAX_PORTRAIT_LEVEL, (state.portraits[card.id] ?? 0) + 1);
@@ -419,14 +458,17 @@ export function fuseCards(state, idA, idB, rng = Math.random, copyIds) {
 
   const materials = [idA, idB].sort();
   const [a, b] = materials.map(id => getCard(id, state));
+  const guided = tutorialStep(state) === "forge";
   let result;
-  if (preview.aberrationRate === 0 || sample(rng) < preview.successRate) {
-    result = successfulFusion(state, a, b, rng, "fusion");
+  if (guided || preview.aberrationRate === 0 || sample(rng) < preview.successRate) {
+    result = successfulFusion(state, a, b, rng, "fusion", { guided });
   } else {
     const { probability, ...selected } = selectVariant(aberrationsFor(a, b, preview.generation), sample(rng));
     result = { card: getCard(selected.id, state) ?? selected };
   }
-  return commitFusion(state,result,{ materials,instances:preview.instances,paid:preview.cost });
+  const committed = commitFusion(state,result,{ materials,instances:preview.instances,paid:preview.cost });
+  if (guided && committed.ok) committed.state = { ...committed.state, tutorial: { step: "shop" } };
+  return committed;
 }
 
 export function acknowledgeReveal(state, id) {
@@ -550,63 +592,6 @@ export function openPack(state, packId, rng = Math.random) {
   return { ok: true, state: next, pack, cards: ids.map(id => getCard(id)), pityTriggered };
 }
 
-export function getExpeditionSlots(state, missionId) {
-  const mission = MISSION_BY_ID.get(missionId);
-  if (missionId !== "senda") return mission?.slots;
-  const hasCreature = Object.entries(state.inventory).some(([id, count]) => count > 0 && functional(getCard(id, state)));
-  return hasCreature ? mission?.slots : 0;
-}
-
-export function previewExpedition(state, missionId, cardIds) {
-  const mission = MISSION_BY_ID.get(missionId);
-  if (!mission) return error("Esta expedición no está disponible.");
-  const slots = getExpeditionSlots(state, missionId);
-  if (!Array.isArray(cardIds) || cardIds.length !== slots || !hasSelection(state, cardIds)) {
-    const selection = slots === 1 ? "una carta disponible" : `${slots} cartas disponibles`;
-    return error(slots === 0 ? "Puedes recorrer la Senda sin cartas." : `Selecciona ${selection}.`);
-  }
-  const cards = cardIds.map(id => getCard(id, state));
-  if (cards.some(card => !card)) return error("Alguna de las cartas seleccionadas ya no está disponible.");
-  if (cards.some(card => !functional(card))) return error("Las aberraciones se usan en Alquimia.");
-
-  const lines = cards.map(card => {
-    const skill = card.ability ? owns(ABILITIES, card.ability) : null;
-    const base = card.stats[mission.stat ?? topStat(card.stats)];
-    const bonus = skill?.stat === mission.stat && skill ? Math.min(skill.bonus, MAX_ABILITY_BONUS) : 0;
-    return { id: card.id, name: card.name, base, ability: bonus > 0 ? skill.name : null, bonus, total: base + bonus };
-  });
-  const matchingTrait = mission.trait && cards.some(card => card.traits.includes(mission.trait));
-  const traitBonus = matchingTrait ? (mission.traitBonus ?? 0) : 0;
-  const recovery = slots === 0;
-  const score = recovery ? mission.threshold : lines.reduce((total, line) => total + line.total, traitBonus);
-  const success = score >= mission.threshold;
-  const baseReward = success ? mission.reward : Math.max(1, mission.failureReward ?? Math.floor(mission.reward / 5));
-  const firstClear = success && !(owns(state.stats.missions, missionId) > 0) ? (mission.firstClear ?? 0) : 0;
-  const result = {
-    missionId, cards: cardIds.slice(), success, score, threshold: mission.threshold,
-    reward: baseReward + firstClear, baseReward, firstClear, traitBonus, lines, recovery
-  };
-  return { ok: true, mission: recovery ? { ...mission, slots } : mission, result };
-}
-
-export function runExpedition(state, missionId, cardIds) {
-  const preview = previewExpedition(state, missionId, cardIds);
-  if (!preview.ok) return preview;
-  const { result } = preview;
-  const missions = { ...state.stats.missions };
-  if (result.success) missions[missionId] = (owns(missions, missionId) ?? 0) + 1;
-  const next = {
-    ...state,
-    coins: state.coins + result.reward,
-    history: record(state, { kind: "expedition", missionId, success: result.success, reward: result.reward, score: result.score }),
-    stats: {
-      ...state.stats, missions, expeditions: state.stats.expeditions + 1,
-      won: state.stats.won + Number(result.success)
-    }
-  };
-  return { ...preview, state: next };
-}
-
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -690,10 +675,10 @@ function restoreFusions(source) {
         stats: Object.fromEntries(Object.keys(COMBAT_STATS).map(key => [key,historical.stats[key]])) };
     }
     if (variant) {
-      fusions[id] = { ...restored, ...variant };
+      fusions[id] = withInheritance({ ...restored, ...variant }, a, b);
     } else {
       const { probability, ...historical } = decorateClassicFusion(restored, a, b);
-      fusions[id] = { ...historical, origin: "legacy" };
+      fusions[id] = withInheritance({ ...historical, origin: "legacy" }, a, b);
     }
   }
   return fusions;
@@ -866,7 +851,7 @@ export function loadGame(serialized) {
   } catch {
     return createGame();
   }
-  if (!isRecord(raw) || ![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(raw.version) || !isRecord(raw.inventory)) return createGame();
+  if (!isRecord(raw) || ![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(raw.version) || !isRecord(raw.inventory)) return createGame();
 
   const fusions = restoreFusions(raw.fusions);
   const aberrations = restoreAberrations(raw.aberrations, { fusions });
@@ -904,6 +889,9 @@ export function loadGame(serialized) {
   };
   Object.assign(state,restoreLegacyCopies(raw.legacyCopies,state));
   Object.assign(state,restoreHealth(raw,state));
+  Object.assign(state,restoreExpeditions(raw,state));
+  state.tutorial = { step: TUTORIAL_STEPS.includes(raw.tutorial?.step) && raw.tutorial.step !== "welcome" ? raw.tutorial.step
+    : raw.tutorial?.step === "welcome" ? "welcome" : "done" };
   state.history = restoreHistory(raw.history, state);
   state.alchemyHistory = restoreHistory(raw.alchemyHistory, state, ALCHEMY.historyLimit)
     .filter(entry => entry.kind === "aberration" || entry.kind === "essence" || entry.kind === "recovered");
@@ -911,6 +899,7 @@ export function loadGame(serialized) {
   state.sequence = Math.max(state.sequence, actionNumber(state.pendingReveal?.id, "reveal"),
     ...Object.keys(essences).map(id => actionNumber(id, "essence")),
     ...state.alchemyHistory.map(entry => Math.max(actionNumber(entry.essenceId, "essence"), actionNumber(entry.instanceId, "aberration-copy"))));
+  for (const entry of state.expeditions.active) state.sequence = Math.max(state.sequence, actionNumber(entry.id, "expedition"));
   for (const stack of Object.values(fusionCopies)) {
     for (const copy of stack) state.sequence = Math.max(state.sequence, actionNumber(copy.id, "copy"));
   }

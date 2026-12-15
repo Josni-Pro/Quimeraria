@@ -20,9 +20,9 @@ const rank = name => `<div class="rank">${name}</div>`;
 export function builderShell(model) {
   const roleList = Object.entries(COMBAT_ROLES).map(([id, info]) => [id, info.name]);
   return `<header class="mast">
-      <div><p class="eyebrow">${model.encounter ? "Arena" : "Santuario del Umbral"}</p><h1>${model.encounter ? "Prepara tu escuadra" : "Campo de entrenamiento"}</h1>
+      <div><p class="eyebrow">Arena</p><h1>${model.encounter ? "Prepara tu escuadra" : "Campo de entrenamiento"}</h1>
       <p>${model.encounter ? escape(model.encounter.description) : "Simulación segura con estadísticas originales. Puedes practicar con ejemplares heridos u ocupados."}</p></div>
-      ${model.encounter ? `<div class="camp-health-links"><a href="./sanctuary.html">Santuario</a>${button("arena-lobby","Volver a la Arena","quiet")}</div>` : '<span class="safe-tag">◇ Práctica sin costo</span>'}
+      ${model.encounter ? `<div class="camp-health-links">${button("arena-lobby","Volver a la Arena","quiet")}</div>` : ""}
     </header>
     <div class="build-grid">
       <section class="camp-panel collection-panel" aria-labelledby="camp-roster-title">
@@ -121,7 +121,7 @@ export function arenaSide(state, side, selection, portrait) {
 }
 
 export function battleShell(state, model, portrait) {
-  return `<header class="combat-head"><div class="combat-title"><p class="eyebrow">${model.encounter ? "Arena" : "Santuario del Umbral"}</p><h1>${model.encounter ? "Duelo de arena" : "Ensayo de combate"}</h1></div>
+  return `<header class="combat-head"><div class="combat-title"><p class="eyebrow">Arena</p><h1>${model.encounter ? "Duelo de arena" : "Ensayo de combate"}</h1></div>
     <div class="round-hud"><div class="combat-round"><span>Ronda</span> <b id="arena-round">${state.round}</b><small> / ${state.rules.maxRounds}</small></div><span id="duel-pressure" hidden>Presión del duelo</span></div></header>
     <section class="scene" id="scene" aria-label="Campo de combate" data-terrain="${state.rules.terrain}" data-quality="${model.quality}" style="--pace:${1 / model.speed}">
       <div class="side-names"><span>Tu formación</span><span class="versus" aria-label="Contra">VS</span><span>${escape((model.encounter?.name ?? SCOUTS[model.scout].name))}</span></div>
@@ -242,7 +242,7 @@ export function resultView(state, model, receipt = "") {
   const time = duration < 1 ? " < 1 s activo" : Math.floor(duration / 60) + ":" + String(Math.floor(duration % 60)).padStart(2,"0") + " activo";
   return `<header class="results" data-terrain="${state.rules.terrain}" data-result="${result.winner ?? "draw"}">
       <div class="result-emblem" aria-hidden="true"><span>${result.winner === "player" ? "✧" : result.winner === "enemy" ? "◈" : "◇"}</span></div>
-      <p class="eyebrow">${model.encounter ? "Arena" : "Santuario del Umbral"}</p><h1 tabindex="-1">${heading}</h1>
+      <p class="eyebrow">Arena</p><h1 tabindex="-1">${heading}</h1>
       <p>${result.rounds} ${result.rounds === 1 ? "ronda" : "rondas"} · ${escape(time)} · ${result.reason === "limit" ? "Límite de rondas" : "Encuentro concluido"}</p>
       <div class="result-actions">${model.encounter ? button("arena-lobby","Volver a la Arena","gold") :
       button("reset","Repetir","gold")+button("exit","Cambiar formación","quiet")}${button("export", "Exportar crónica", "quiet")}</div>

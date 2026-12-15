@@ -1,4 +1,4 @@
-import { healthFor, healthSummary } from "./health.js";
+import { healCost, healthFor, healthSummary } from "./health.js";
 import { availabilityLabel } from "./health-ui.js";
 import { ARCHETYPES, ARENA_DIFFICULTY, ARENA_RANKS, ranking } from "./arena-config.js";
 import { arenaEnemy, arenaOffers, rewardQuote } from "./arena.js";
@@ -41,7 +41,7 @@ function offersSection(offers,portrait) {
     const prize = offer.pack && !offer.completed ? ` · ${escape(packDefinition(offer.pack).name)}${offer.bonus ? " y "+offer.bonus+" óbolos" : ""}` : "";
     return `<article class="arena-contract" data-terrain="${offer.terrain}">
       <header>${symbol(archetype.symbol)}<div><p>${title}</p><h3>${escape(offer.name)}</h3></div></header>
-      <p>${escape(offer.description)} ${offer.kind !== "ranked" ? escape(archetype.style) : ""}</p>
+      <p>${escape(offer.description)}${offer.kind !== "ranked" && offer.description !== archetype.style ? " " + escape(archetype.style) : ""}</p>
       ${offer.locked ? `<div class="arena-locked">Se desbloquea al alcanzar ${n.format(offer.threshold)} puntos</div>` : `
       <div class="arena-opponent-faces">${enemy.filter(Boolean).map(({profile})=>
         `<img src="${escape(portrait(profile.cardId,"enemy"))}" alt="" title="${escape(profile.name)}" loading="lazy">`).join("")}</div>
@@ -101,9 +101,14 @@ function arenaHealthReceipt(result) {
         <small>${availabilityLabel(status,row.after)}${status.needsCare ? " · Puede recibir atención" : ""}</small></li>`;
     }).join("")}</ul>
     ${result.rested ? `<p>${result.rested} ejemplares en reserva redujeron su fatiga.</p>` : ""}
-    <div class="camp-health-links">${act("arena-care","Recuperar escuadra gratis",result.id,"gold")}
-      ${act("arena-edit","Modificar escuadra")}<a href="./sanctuary.html">Ir al Santuario →</a></div>
+    ${careCost(health) ? `<p>Se recuperan solas con el tiempo. También puedes curarlas ahora.</p>` : ""}
+    <div class="camp-health-links">${careCost(health) ? act("arena-care",`Curar escuadra · ${careCost(health)} óbolos`,result.id,"gold") : ""}
+      ${act("arena-edit","Modificar escuadra")}<a href="./index.html#expediciones">Ir a Expediciones →</a></div>
     <p id="arena-care-message" role="status"></p></section>` : "";
+}
+
+function careCost(health) {
+  return health.reduce((sum,row)=>sum+healCost(row.after),0);
 }
 
 export function arenaReceipt(result,model) {

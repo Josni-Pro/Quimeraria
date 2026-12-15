@@ -10,16 +10,50 @@ export function normalizeHealth(record) {
   const wound = integer(record?.wound,WOUNDS.length-1);
   const family = wound ? (Object.hasOwn(DAMAGE_FAMILIES,record?.family) ? record.family : "bio") : null;
   const reserve = integer(record?.reserve,RULES.maxReserve);
-  return { fatigue,wound,family,...(reserve && {reserve}) };
+  const at = Number.isFinite(record?.at) && record.at>0 ? record.at : null;
+  return { fatigue,wound,family,...(reserve && {reserve}),...(at && {at}) };
 }
 
-export const healthFor = (game,id) => game.health?.[id] ?? HEALTHY;
+// Las criaturas se recuperan solas con el paso del tiempo mientras no están
+// en la Arena ni de expedición. Curar al instante cuesta óbolos.
+export const REST_RULES = Object.freeze({ fatiguePerMinute:2, minutesPerWound:20, healPerWound:6, healPerFatigue:20 });
+
+export function restedHealth(record, now = Date.now()) {
+  if (!record) return HEALTHY;
+  const base = normalizeHealth(record);
+  if (!base.at || now<=base.at) return base;
+  const minutes = (now-base.at)/60000;
+  const wound = Math.max(0,base.wound-Math.floor(minutes/REST_RULES.minutesPerWound));
+  const fatigue = Math.max(0,Math.round(base.fatigue-minutes*REST_RULES.fatiguePerMinute));
+  return { ...base,fatigue,wound,family:wound ? base.family : null };
+}
+
+export const healthFor = (game,id,now = Date.now()) => game.health?.[id] ? restedHealth(game.health[id],now) : HEALTHY;
+
+export function minutesToRecover(record) {
+  return Math.max(Math.ceil(record.fatigue/REST_RULES.fatiguePerMinute),record.wound*REST_RULES.minutesPerWound);
+}
+
+export function healCost(record) {
+  return record.wound*REST_RULES.healPerWound+Math.ceil(record.fatigue/REST_RULES.healPerFatigue);
+}
+
+export function healCopies(game, ids, now = Date.now()) {
+  const busy = new Set((game.arena?.active?.player ?? []).filter(Boolean).map(copy=>copy.copyId));
+  const targets = [...new Set(ids)].filter(id=>!busy.has(id));
+  const cost = targets.reduce((sum,id)=>sum+healCost(healthFor(game,id,now)),0);
+  if (!cost) return { ok:false,error:"Estos ejemplares ya están en plena forma." };
+  if (game.coins<cost) return { ok:false,error:`Curarlos cuesta ${cost} óbolos.` };
+  const health = { ...game.health };
+  for (const id of targets) delete health[id];
+  return { ok:true,cost,state:{ ...game,coins:game.coins-cost,health,healthRevision:(game.healthRevision ?? 0)+1 } };
+}
 
 export function healthSummary(record, occupied = false) {
   const fatigue = FATIGUE_LEVELS.findLast(level=>record.fatigue>=level.min);
   const wound = WOUNDS[record.wound];
   const injury = DAMAGE_FAMILIES[record.family];
-  const blocked = occupied ? "Ocupada en Arena" : record.wound===3 ? "Herida grave" : record.fatigue===RULES.maximum ? "Agotada" : "";
+  const blocked = occupied ? (typeof occupied==="string" ? occupied : "Ocupada") : record.wound===3 ? "Herida grave" : record.fatigue===RULES.maximum ? "Agotada" : "";
   return { fatigue:fatigue.label,wound:wound.label,damage:injury?.labels[record.wound-1] ?? "",
     blocked,available:!blocked, needsCare:Boolean(record.fatigue || record.wound) };
 }
@@ -79,8 +113,8 @@ export function rollWound(exposure, random) {
   return severity<exposure.severe ? 3 : severity<exposure.severe+exposure.moderate ? 2 : 1;
 }
 
-export function saveHealth(health,id,record) {
-  const next = normalizeHealth(record);
+export function saveHealth(health,id,record,now = Date.now()) {
+  const next = normalizeHealth({ ...record,at:now });
   if (next.fatigue || next.wound || next.reserve) health[id] = next;
   else delete health[id];
 }
@@ -102,8 +136,9 @@ export function resolveCondition(game, { participants, rounds, completed, hardsh
   });
   let rested = 0;
   if (completed) for (const [id,record] of Object.entries(health)) {
-    if (!present.has(id) && record.fatigue) {
-      saveHealth(health,id,{ ...record,fatigue:record.fatigue-RULES.rosterRest });
+    const current = restedHealth(record);
+    if (!present.has(id) && current.fatigue) {
+      saveHealth(health,id,{ ...current,fatigue:current.fatigue-RULES.rosterRest });
       rested++;
     }
   }
@@ -114,7 +149,10 @@ export function restoreHealth(raw,game) {
   if (!raw.health && !raw.specialists && !raw.healthRevision) return {};
   const valid = new Set(Object.keys(game.inventory).filter(id=>!game.aberrations[id]).flatMap(id=>creatureCopies(game,id).map(copy=>copy.id)));
   const health = {};
-  for (const [id,record] of Object.entries(raw.health ?? {})) if (valid.has(id)) saveHealth(health,id,record);
+  for (const [id,record] of Object.entries(raw.health ?? {})) if (valid.has(id)) {
+    const rested = restedHealth(record);
+    saveHealth(health,id,rested);
+  }
   const used = new Set();
   const specialists = {};
   for (const area of Object.keys(SANCTUARY_AREAS)) {

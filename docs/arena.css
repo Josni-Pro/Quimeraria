@@ -1,11 +1,11 @@
-body[data-mode="arena"] {background:radial-gradient(ellipse at 54% -20%,#4a342b,transparent 54%),#121619;}
+body[data-mode="arena"] {background:radial-gradient(ellipse at 54% -20%,#4a342b,transparent 54%),#15111a;}
 [data-terrain="bronce"] {--arena-cover:url("./assets/arena/bronce.webp");}
 [data-terrain="arcana"] {--arena-cover:url("./assets/arena/arcana.webp");}
 [data-terrain="campeones"] {--arena-cover:url("./assets/arena/campeones.webp");}
 body[data-mode="arena"] :is(.scene,.results)[data-terrain] {--scene:var(--arena-cover);}
 .arena-hero {position:relative;display:flex;justify-content:space-between;align-items:end;gap:1.2rem;margin-block:1.35rem .8rem;
   padding:clamp(1.35rem,5vw,4.2rem);min-height:285px;border:1px solid #ae9163;border-radius:.65rem;
-  background:linear-gradient(90deg,#16151af7 3%,#211d23ad 52%,#15171975),var(--arena-cover) center 48%/cover;}
+  background:linear-gradient(90deg,#16151af7 3%,#211d23ad 52%,#17151975),var(--arena-cover) center 48%/cover;}
 .arena-hero h1 {font:clamp(3.1rem,8vw,6.7rem)/.94 Georgia,serif;letter-spacing:-.055em;color:#f8e3b8;}
 .arena-hero p:not(.eyebrow) {color:#e1d1b7;margin:.75rem 0;}
 .arena-rank {display:grid;justify-items:center;min-width:140px;padding:1.1rem .9rem .8rem;gap:.2rem;color:var(--crest);

@@ -7,6 +7,7 @@
   <link rel="icon" href="./assets/sigil.png">
   <link rel="stylesheet" href="./diagnostics.css">
   <script type="module" src="./diagnostics.js"></script>
+  <script type="module" src="./dev-tools.js"></script>
   <title>Diagnóstico de fusiones · Quimeraria</title>
 </head>
 <body>
@@ -26,6 +27,16 @@
       <h1>Diagnóstico de fusiones</h1>
       <p>Elige dos progenitores para comparar sus éxitos y fallos. El ensayo de Alquimia funciona en memoria.</p>
     </div>
+    <section id="dev-tools" class="art-coverage" aria-labelledby="dev-tools-title">
+      <h2 id="dev-tools-title">Herramientas de prueba</h2>
+      <p>Modifican la partida guardada en este navegador. Esta página no se publica.</p>
+      <p><button type="button" data-dev="fast" aria-pressed="false">Expediciones rápidas</button>
+        <button type="button" data-dev="finish">Terminar expediciones en curso</button>
+        <button type="button" data-dev="coins">+500 óbolos</button>
+        <button type="button" data-dev="heal">Curar todas las cartas</button>
+        <button type="button" data-dev="reset">Partida nueva</button></p>
+      <output role="status"></output>
+    </section>
     <details id="art-coverage" class="art-coverage">
       <summary>Cobertura artística de primera generación</summary>
       <div id="art-coverage-report"></div>

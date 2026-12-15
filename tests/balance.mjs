@@ -1,17 +1,29 @@
 import assert from 'node:assert/strict'
 import {
-  ABILITIES, CARDS, CATEGORIES, MISSIONS, PACKS, RARITIES, RECIPES, STARTER, STATS, TRAITS,
+  ABILITIES, CARDS, CATEGORIES, PACKS, RARITIES, RECIPES, STARTER, STATS, TRAITS,
 } from '../docs/catalog.js'
 import {
-  acknowledgeReveal, createGame, fuseCards, getCard, getExpeditionSlots,
-  getPackOdds, loadGame, openPack,
-  previewExpedition, previewFusion, runExpedition, serializeGame,
+  acknowledgeReveal, createGame, fuseCards, getCard,
+  getPackOdds, loadGame, openPack, previewFusion, serializeGame,
 } from '../docs/engine.js'
+import {
+  claimExpedition, EXPEDITION_ROUTES, previewExpedition as previewTrip, startExpedition,
+} from '../docs/expeditions.js'
+import { getCreatureProfiles } from '../docs/creature-profiles.js'
 
 const byRarity = () => Array(RARITIES.length).fill(0)
 const budget = card => Object.values(card.stats).reduce((total, value) => total + value, 0)
 const pairKey = (first, second) => [first, second].sort().join('|')
-const starterRoute = MISSIONS.find(mission => mission.slots === 1 && mission.threshold <= 1)
+const power = card => Object.values(getCreatureProfiles(card).combat.stats).reduce((sum, value) => sum + value, 0)
+
+// Hace una expedición completa en tiempo simulado: sale y se recoge al volver.
+function trip(state, routeId, ids, seed = 1) {
+  const started = startExpedition(state, routeId, ids, getCard, { now: 0, seed })
+  assert.ok(started.ok, started.error)
+  const claimed = claimExpedition(started.state, started.entry.id, getCard, { now: started.entry.endsAt })
+  assert.ok(claimed.ok, claimed.error)
+  return { ...claimed, entry: started.entry }
+}
 const quantum = 0.000001
 const certainSuccess = () => 0
 
@@ -76,7 +88,7 @@ function verifyCatalog() {
       `El sobre ${pack.name} ofrece una rareza sin cartas`)
     }
   }
-  assert.ok(starterRoute, 'Hace falta una expedición de recuperación de una carta')
+  assert.ok(EXPEDITION_ROUTES.some(route => route.slots === 0), 'Hace falta una expedición sin cartas para no quedarse bloqueado')
 }
 
 function verifyFusions() {
@@ -221,70 +233,33 @@ function verifyPack(pack, seed) {
 
 function verifyRecovery() {
   const cheapest = Math.min(...PACKS.map(pack => pack.cost))
-  let maximumRuns = 0
-  for (const card of CARDS) {
-    let state = { ...createGame(), coins: 0, inventory: { [card.id]: 1 } }
-    let runs = 0
-    while (state.coins < cheapest) {
-      const preview = previewExpedition(state, starterRoute.id, [card.id])
-      assert.ok(preview.ok && preview.result.success, `La recuperación no funciona con ${card.name}`)
-      const run = runExpedition(state, starterRoute.id, [card.id])
-      assert.ok(run.ok && run.result.success, card.name)
-      assert.deepEqual(run.result, preview.result, card.name)
-      assert.ok(run.state.coins > state.coins, card.name)
-      assert.equal(run.state.inventory[card.id], 1, 'Las expediciones no deben consumir cartas')
-      state = run.state
-      runs += 1
-      assert.ok(runs < 20, 'La recuperación tarda demasiadas expediciones')
-    }
-    maximumRuns = Math.max(maximumRuns, runs)
+  let state = { ...createGame(), coins: 0, inventory: {} }
+  let runs = 0
+  while (state.coins < cheapest) {
+    const run = trip(state, 'senda', [], runs + 1)
+    assert.ok(run.state.coins > state.coins, 'La Senda siempre paga')
+    state = run.state
+    runs += 1
+    assert.ok(runs <= 6, 'La recuperación sin cartas tarda demasiado')
   }
-  return maximumRuns
+  return runs
 }
 
-function rankForMission(card, mission) {
-  if (!mission.stat) return 1
-  const ability = ABILITIES[card.ability]
-  return card.stats[mission.stat]
-    + (ability.stat === mission.stat ? ability.bonus : 0)
-    + (card.traits.includes(mission.trait) ? mission.traitBonus || 0 : 0)
+function combinations(ids, size, start = 0, group = []) {
+  if (group.length === size) return [group]
+  const result = []
+  for (let index = start; index < ids.length; index += 1) result.push(...combinations(ids, size, index + 1, [...group, ids[index]]))
+  return result
 }
 
-function squadCombinations(state, ids, slots) {
-  function* visit(start, group) {
-    if (group.length === slots) {
-      yield group
-      return
-    }
-    for (let index = start; index < ids.length; index += 1) {
-      const id = ids[index]
-      if (group.filter(cardId => cardId === id).length < state.inventory[id]) {
-        yield* visit(index, [...group, id])
-      }
-    }
-  }
-  return visit(0, [])
-}
-
-function squads(state, mission) {
-  const ids = Object.keys(state.inventory).filter(id => state.inventory[id] > 0 && getCard(id, state).category !== 'aberration')
-  const ranked = ids.map(id => getCard(id, state))
-    .sort((a, b) => rankForMission(b, mission) - rankForMission(a, mission))
-    .slice(0, Math.max(mission.slots, 8))
-    .map(card => card.id)
-  return squadCombinations(state, ranked, getExpeditionSlots(state, mission.id))
-}
-
-function bestExpedition(state) {
+function bestTeam(state, route) {
+  const ids = Object.keys(state.inventory).filter(id => state.inventory[id] > 0 && getCard(id, state)?.category !== 'aberration')
+  const ranked = ids.sort((a, b) => (getCreatureProfiles(getCard(b, state)).combat.stats[route.focus] ?? 0)
+    - (getCreatureProfiles(getCard(a, state)).combat.stats[route.focus] ?? 0)).slice(0, 8)
   let best = null
-  for (const mission of MISSIONS) {
-    for (const ids of squads(state, mission)) {
-      const preview = previewExpedition(state, mission.id, ids)
-      if (preview.ok && preview.result.success && (!best || preview.result.reward > best.reward)) {
-        best = { mission, ids, reward: preview.result.reward }
-        break
-      }
-    }
+  for (const team of combinations(ranked, route.slots)) {
+    const preview = previewTrip(state, route.id, team, getCard)
+    if (preview.ok && (!best || preview.power > best.power)) best = { ...preview, team }
   }
   return best
 }
@@ -293,50 +268,49 @@ function verifyStarterFusion() {
   const initial = createGame()
   const fused = fuseCards(initial, 'alquimista', 'lobo', certainSuccess)
   assert.ok(fused.ok, 'Arcanolobo debe poder descubrirse con la colección inicial')
-  const mission = MISSIONS.find(entry => entry.id === 'observatorio')
-  const bestScore = state => Math.max(...[...squads(state, mission)].map(ids =>
-    previewExpedition(state, mission.id, ids).result.score))
-  const before = bestScore(initial)
-  const after = bestScore(fused.state)
+  const parents = ['alquimista', 'lobo'].map(id => getCard(id))
+  assert.ok(power(fused.card) > Math.max(...parents.map(power)), 'La quimera debe superar en poder a sus progenitores')
+  const route = EXPEDITION_ROUTES.find(entry => entry.id === 'observatorio')
+  const before = bestTeam(initial, route).power
+  const after = bestTeam(settle(fused), route).power
   assert.ok(after > before, 'Arcanolobo debe mejorar el mejor equipo en el Observatorio')
-  return { carta: fused.card.name, ruta: mission.name, puntosAntes: before, puntosDespues: after }
+  return { carta: fused.card.name, ruta: route.name, poderAntes: before, poderDespues: after }
+}
+
+function verifyChimerasImprove() {
+  const state = createGame()
+  let checked = 0
+  for (const [index, first] of CARDS.entries()) {
+    for (const second of CARDS.slice(index)) {
+      const result = fuseCards({ ...state, coins: 1000, inventory: { [first.id]: 2, [second.id]: 2 } }, first.id, second.id, certainSuccess)
+      assert.ok(result.ok)
+      assert.ok(power(result.card) > Math.max(power(first), power(second)), `${result.card.name} no supera a sus progenitores`)
+      checked += 1
+    }
+  }
+  return checked
 }
 
 function verifyExpeditionScoring() {
   const state = richGame(Object.fromEntries(CARDS.map(card => [card.id, 2])))
-  let wins = 0
-  let losses = 0
-  let meaningfulAbilities = 0
-  for (const mission of MISSIONS.filter(entry => entry.stat)) {
-    for (const ids of squadCombinations(state, Object.keys(state.inventory), mission.slots)) {
-      const preview = previewExpedition(state, mission.id, ids)
-      assert.ok(preview.ok)
-      const { result } = preview
-      const totalStats = ids.reduce((sum, id) => sum + getCard(id, state).stats[mission.stat], 0)
-      assert.ok(result.score >= totalStats, mission.name)
-      assert.equal(result.success, result.score >= mission.threshold, mission.name)
-      assert.equal(result.score, previewExpedition(state, mission.id, [...ids].reverse()).result.score, mission.name)
-      assert.ok(result.reward >= 0, mission.name)
-      if (result.success) wins += 1
-      else losses += 1
-      if (result.success && totalStats < mission.threshold) meaningfulAbilities += 1
-    }
-    const winner = [...squads(state, mission)].find(ids => previewExpedition(state, mission.id, ids).result?.success)
-    assert.ok(winner, `La colección completa debe superar ${mission.name}`)
-    const firstClear = runExpedition(state, mission.id, winner)
-    const repeatedClear = runExpedition(firstClear.state, mission.id, winner)
-    assert.ok(firstClear.ok && repeatedClear.ok)
-    assert.equal(firstClear.result.reward, mission.reward + (mission.firstClear || 0), mission.name)
-    assert.equal(repeatedClear.result.reward, mission.reward, mission.name)
-    assert.equal(repeatedClear.state.coins, firstClear.state.coins + mission.reward, mission.name)
+  const reachable = []
+  for (const route of EXPEDITION_ROUTES.filter(entry => entry.focus)) {
+    const team = bestTeam(state, route)
+    assert.ok(team, route.name)
+    const reversed = previewTrip(state, route.id, [...team.team].reverse(), getCard)
+    assert.equal(reversed.power, team.power, `${route.name}: el orden del equipo no importa`)
+    if (team.ratio >= 1) reachable.push(route.name)
+    const first = trip(state, route.id, team.team, 7)
+    const again = trip(first.state, route.id, team.team, 7)
+    assert.ok(first.outcome.coins >= route.coins[0] * 0.3, route.name)
+    if (team.ratio >= 1) assert.ok(first.outcome.coins >= again.outcome.coins, `${route.name}: la primera vez paga un extra`)
+    for (const member of first.entry.members) assert.ok(first.state.health[member.copyId]?.fatigue > 0, 'El viaje cansa')
   }
-  assert.ok(wins > 0 && losses > 0, 'Los umbrales deben distinguir equipos')
-  assert.ok(meaningfulAbilities > 0, 'Las habilidades y rasgos deben influir en los resultados')
   const initial = createGame()
-  const starterMissions = MISSIONS.filter(mission =>
-    [...squads(initial, mission)].some(ids => previewExpedition(initial, mission.id, ids).result?.success))
-  assert.ok(starterMissions.length > 1 && starterMissions.length < MISSIONS.length)
-  return { exitos: wins, intentosFallidos: losses, exitosPorBonos: meaningfulAbilities, rutasIniciales: starterMissions.map(mission => mission.name) }
+  const starter = EXPEDITION_ROUTES.filter(route => route.focus && bestTeam(initial, route)?.ratio >= 1)
+  assert.ok(starter.length >= 2, 'La colección inicial debe poder completar alguna ruta')
+  assert.ok(starter.length < EXPEDITION_ROUTES.length - 1, 'Las rutas largas deben pedir mejores cartas')
+  return { rutasConCatalogoBase: reachable, rutasIniciales: starter.map(route => route.name) }
 }
 
 function pickFusion(state) {
@@ -360,45 +334,50 @@ function pickFusion(state) {
   return options.sort((a, b) => b.score - a.score || a.cost - b.cost)[0]
 }
 
+function bestPaying(state) {
+  let best = { route: EXPEDITION_ROUTES[0], team: [], rate: (EXPEDITION_ROUTES[0].coins[0]) / EXPEDITION_ROUTES[0].minutes }
+  for (const route of EXPEDITION_ROUTES.filter(entry => entry.focus)) {
+    const team = bestTeam(state, route)
+    if (!team || team.ratio < 1) continue
+    const rate = route.coins[0] / route.minutes
+    if (route.coins[0] > best.route.coins[0]) best = { route, team: team.team, rate }
+  }
+  return best
+}
+
 function simulateProgression(pack) {
-  const campaigns = 18
-  const purchases = 5
+  const campaigns = 12
+  const purchases = 4
   let totalRuns = 0
+  let totalHours = 0
   let maximumRuns = 0
-  let highestRouteReached = 0
   let totalDiscoveries = 0
   let totalFusions = 0
-  const finalRoute = MISSIONS.reduce((hardest, mission) => mission.reward > hardest.reward ? mission : hardest)
   for (let seed = 1; seed <= campaigns; seed += 1) {
     const random = randomFrom(seed * 777)
     let state = createGame()
     let expeditions = 0
+    let minutes = 0
     for (let purchase = 0; purchase < purchases; purchase += 1) {
       if (purchase > 0) {
         const choice = pickFusion(state)
-        if (choice) {
-          const fused = fuseCards(state, choice.first, choice.second, random)
-          assert.ok(fused.ok)
-          state = settle(fused)
-        }
+        if (choice) state = settle(fuseCards(state, choice.first, choice.second, random))
       }
       while (state.coins < pack.cost) {
-        const best = bestExpedition(state)
-        assert.ok(best, `Partida ${seed}: sin vía para continuar`)
-        const run = runExpedition(state, best.mission.id, best.ids)
-        assert.ok(run.ok && run.result.success)
+        const { route, team } = bestPaying(state)
+        const run = trip(state, route.id, team, Math.floor(random() * 2 ** 32))
         assert.ok(run.state.coins > state.coins)
         state = run.state
         expeditions += 1
-        assert.ok(expeditions < 90, `Partida ${seed}: economía lenta`)
+        minutes += route.minutes
+        assert.ok(expeditions < 60, `Partida ${seed}: economía lenta`)
       }
       const opened = openPack(state, pack.id, random)
       assert.ok(opened.ok)
       state = opened.state
     }
-    highestRouteReached += Number([...squads(state, finalRoute)]
-      .some(ids => previewExpedition(state, finalRoute.id, ids).result?.success))
     totalRuns += expeditions
+    totalHours += minutes / 60
     maximumRuns = Math.max(maximumRuns, expeditions)
     totalDiscoveries += state.discovered.length
     totalFusions += state.stats.fusions
@@ -409,7 +388,7 @@ function simulateProgression(pack) {
     sobresPorPartida: purchases,
     expedicionesPromedio: Number((totalRuns / campaigns).toFixed(1)),
     expedicionesMaximas: maximumRuns,
-    partidasConRutaMasDificil: highestRouteReached,
+    horasDeExpedicionPromedio: Number((totalHours / campaigns).toFixed(1)),
     descubrimientosPromedio: Number((totalDiscoveries / campaigns).toFixed(1)),
     fusionesPromedio: Number((totalFusions / campaigns).toFixed(1)),
   }
@@ -421,6 +400,7 @@ const summary = {
   fusiones: verifyFusions(),
   fusionInicial: verifyStarterFusion(),
   expedicionesParaRecuperarse: verifyRecovery(),
+  quimerasQueMejoran: verifyChimerasImprove(),
   expediciones: verifyExpeditionScoring(),
   sobres: PACKS.map((pack, index) => verifyPack(pack, 1_117 + index * 17)),
   progresion: PACKS.map(pack => simulateProgression(pack)),

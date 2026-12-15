@@ -90,7 +90,7 @@ export function renderPackShop(state, ui) {
       </details>
       <div id="pack-cart">${renderCheckoutTotal(state,pack.id,ui.quantity)}</div>
     </section>
-  </div><p class="shop-foot"><a href="./pack-lab.html">Diagnóstico de sobres</a></p>`;
+  </div>`;
 }
 
 export function purchaseDetails(quote, sequence, balance) {

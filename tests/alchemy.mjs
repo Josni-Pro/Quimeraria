@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs'
 import { CARDS, ECONOMY, PACKS, RARITIES } from '../docs/catalog.js'
 import { ALCHEMY, ANIMATION_MODES } from '../docs/game-config.js'
 import {
-  acknowledgeReveal, createEssence, createGame, fuseCards, getCard, getExpeditionSlots,
-  loadGame, previewEssence, previewExpedition, previewFusion, runExpedition,
+  acknowledgeReveal, createEssence, createGame, fuseCards, getCard,
+  loadGame, previewEssence, previewFusion,
   SAVE_VERSION, serializeGame, setAnimationMode, useEssence,
 } from '../docs/engine.js'
+import { claimExpedition, previewExpedition, startExpedition } from '../docs/expeditions.js'
 
 const sureSuccess = () => 0
 const sureFailure = () => 0.999999
@@ -121,18 +122,19 @@ function verifyAberrationRecovery() {
   assert.ok(next.alchemyHistory.length > 0, 'Las fusiones fallidas quedan en el historial alquímico')
   assert.equal(previewFusion(next, card.id, card.id).ok, false)
   assert.equal(fuseCards(next, card.id, card.id, nobodyRolls).ok, false)
-  assert.equal(previewExpedition(next, 'senda', [card.id]).ok, false)
-  assert.equal(runExpedition(next, 'senda', [card.id]).ok, false)
+  assert.equal(previewExpedition(next, 'puente', [card.id, card.id], getCard).ok, false)
+  assert.equal(startExpedition(next, 'puente', [card.id, card.id], getCard).ok, false)
 
   next = loadGame(serializeGame(next))
   assert.deepEqual(getCard(card.id, next), card)
   assert.equal(ownedCount(next, 'lobo'), 0, 'Cargar una derrota válida no repone materiales')
-  assert.equal(getExpeditionSlots(next, 'senda'), 0)
   const cheapest = Math.min(...PACKS.map(pack => pack.cost))
   let trips = 0
   while (next.coins < cheapest) {
-    const trip = runExpedition(next, 'senda', [])
-    assert.ok(trip.ok && trip.result.success)
+    const started = startExpedition(next, 'senda', [], getCard, { now: 0, seed: trips })
+    assert.ok(started.ok, started.error)
+    const trip = claimExpedition(started.state, started.entry.id, getCard, { now: started.entry.endsAt })
+    assert.ok(trip.ok)
     assert.ok(trip.state.coins > next.coins)
     next = trip.state
     trips += 1

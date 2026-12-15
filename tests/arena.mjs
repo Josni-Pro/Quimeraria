@@ -16,7 +16,7 @@ import { seededRng } from "../docs/pack-diagnostics.js";
 const reload = s => loadGame(serializeGame(s));
 const success = result => { assert.ok(result.ok,result.error); return result; };
 const starter = ["lobo","mamut",null,null,"alquimista",null];
-const championTeam = ["fenix","triceratops","dragon","velociraptor","anubis","mamut"];
+const championTeam = ["mamut","triceratops","anquilosaurio","fenix","medica","dragon"];
 const challengeTeam = ["dragon","atenea","quetzalcoatl","grifo","pulpo","mamut"];
 function gameAt(points = 0) {
   return reload({ ...createGame(), arena:{ ...arenaProgress({}),points,peak:points },
