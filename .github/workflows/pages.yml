@@ -30,7 +30,7 @@ jobs:
           node tests/portraits.mjs > /dev/null
           node tests/alchemy.mjs > /dev/null
           node tests/static.mjs > /dev/null
-          node --test tests/ritual.mjs tests/variants.mjs tests/art-batches.mjs tests/aberrations.mjs tests/combat.mjs tests/playback.mjs tests/packs.mjs tests/arena.mjs tests/health.mjs tests/expeditions.mjs
+          node --test tests/ritual.mjs tests/variants.mjs tests/art-batches.mjs tests/aberrations.mjs tests/combat.mjs tests/playback.mjs tests/packs.mjs tests/arena.mjs tests/health.mjs tests/expeditions.mjs tests/vfx.mjs
       - name: Preparar versión pública
         run: node scripts/build-static.mjs
       - uses: actions/upload-pages-artifact@v3

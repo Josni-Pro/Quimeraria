@@ -299,3 +299,21 @@ button:disabled { cursor: default; opacity: .49; }
 .slot-condition {color:#f0cc98;white-space:normal;line-height:1.2;font-size:10px}
 .camp-health-links {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .camp-health-links a {padding:8px;color:#e9d4ab;text-decoration:underline}
+
+/* Brillo de quien lanza y de quien recibe una curación, un escudo o una mejora. */
+.scene .unit-card.active.vfx-cast.vfx-heal { border-color:#b9ffd0; box-shadow:0 0 0 2px #7dffa8, 0 0 26px #7dffa8b0; }
+.scene .unit-card.active.vfx-cast.vfx-shield { border-color:#cfe6ff; box-shadow:0 0 0 2px #8fc8ff, 0 0 26px #8fc8ffb0; }
+.scene .unit-card.active.vfx-cast.vfx-buff { border-color:#ffeab0; box-shadow:0 0 0 2px #ffd77a, 0 0 26px #ffd77ab0; }
+.scene .unit-card.vfx-glow { z-index:8; animation:vfx-pulse calc(520ms * var(--pace, 1)) ease-out both; }
+.scene .unit-card.vfx-glow.vfx-heal { --vfx:#7dffa8; }
+.scene .unit-card.vfx-glow.vfx-shield { --vfx:#8fc8ff; }
+.scene .unit-card.vfx-glow.vfx-buff { --vfx:#ffd77a; }
+.scene .unit-card.vfx-glow .unit-fig::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--vfx) 38%, transparent), transparent 70%); animation:vfx-fade calc(620ms * var(--pace, 1)) ease-out both; }
+.scene .unit-fig { position:relative; }
+@keyframes vfx-pulse {
+  0% { box-shadow:0 0 0 0 transparent; }
+  30% { box-shadow:0 0 0 2px var(--vfx), 0 0 30px var(--vfx); }
+  100% { box-shadow:0 0 0 1px color-mix(in srgb, var(--vfx) 50%, transparent), 0 0 12px color-mix(in srgb, var(--vfx) 40%, transparent); }
+}
+@keyframes vfx-fade { 0% { opacity:0; } 25% { opacity:1; } 100% { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .scene .unit-card.vfx-glow, .scene .unit-card.vfx-glow .unit-fig::after { animation:none; } }

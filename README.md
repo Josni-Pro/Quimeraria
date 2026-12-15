@@ -152,6 +152,7 @@ node --test tests/packs.mjs
 node --test tests/arena.mjs
 node --test tests/health.mjs
 node --test tests/expeditions.mjs
+node --test tests/vfx.mjs
 ```
 
 Las pruebas cubren probabilidades y progresión, la mejora de las quimeras, el tutorial, las expediciones por tiempo, ilustraciones y linajes, migración de partidas, consumo de recursos y recuperación de una revelación pendiente. Tras ajustar los costos, revisa la distribución de rarezas, la garantía de los sobres y la recuperación de moneda.
