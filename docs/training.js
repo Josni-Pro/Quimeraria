@@ -16,6 +16,7 @@ import { EFFECTS } from "./combat/effects.js";
 import { availableCopies, opponentPortraitCard, opponentPortraitState, readTrainingGame, SCOUTS, trainingOpponent, trainingRoster } from "./combat/roster.js";
 import { SKILLS } from "./combat/skills.js";
 import { renameSquad, saveSquad, SQUAD_COUNT, squadPlacement } from "./saved-lists.js";
+import { pendingRewards } from "./progression.js";
 import { playEvents } from "./training-animation.js";
 import { createBattleAudio } from "./training-audio.js";
 import { AUTOMATIC_GAP } from "./training-playback.js";
@@ -61,7 +62,7 @@ const rules = arenaMode ? ARENA_RULES : TRAINING_RULES;
 const section = arenaMode ? "arena" : "entrenamiento";
 const nav = mountGameNavigation({ section,coins:game.coins,onSaved:latest=>{
   game = latest;
-  nav.update(section,game.coins);
+  nav.update(section,game.coins,pendingRewards(game));
   Object.assign(ui,presentationPreferences());
 } });
 let roster = trainingRoster(game,rules);
@@ -304,7 +305,7 @@ function showDetails(unit,side = "player",copy,withSelection = false) {
 
 function syncRoster() {
   game = readTrainingGame();
-  nav.update(section,game.coins);
+  nav.update(section,game.coins,pendingRewards(game));
   roster = trainingRoster(game,rules);
   const latest = new Map(roster.flatMap(entry => entry.copies.map(copy => [copy.copyId, copy])));
   const old = ui.slots.filter(Boolean).length;
@@ -366,7 +367,7 @@ async function saveArena(operation) {
   const result = await commitGame(operation);
   if (result.ok) {
     game = result.state;
-    nav.update(section,game.coins);
+    nav.update(section,game.coins,pendingRewards(game));
   }
   return result;
 }
@@ -395,7 +396,7 @@ function renderLobby(focus = true) {
   ui.encounter = null;
   battle = null;
   game = readTrainingGame();
-  nav.update(section,game.coins);
+  nav.update(section,game.coins,pendingRewards(game));
   roster = trainingRoster(game,rules);
   screen = "lobby";
   root.innerHTML = arenaLobby(game,portrait,feedback);

@@ -344,7 +344,7 @@ function interpretations(a, b, classic) {
     const flyer = has(ac, "winged") ? a : b;
     const other = flyer === a ? b : a;
     results.push(variant("aerial", "hybrid", "uncommon", "aerial", `${other.name} ${feminine(other) ? "alada" : "alado"} ${epithet(flyer)}`,
-      `Un ${other.name} de huesos ligeros que heredó las alas de ${flyer.name}. Planea entre riscos y las pliega pegadas al cuerpo justo antes de aterrizar.`,
+      `${feminine(other) ? "Una" : "Un"} ${other.name} de huesos ligeros que heredó las alas de ${flyer.name}. Planea entre riscos y las pliega pegadas al cuerpo justo antes de aterrizar.`,
       { anatomy: "avian", size: "medium", features: ["tendones de ala reforzados", "huesos ligeros"],
         tags: ["winged"], role: "marksman", utility: ["explore"], capabilities: ["piercing"] }));
   }

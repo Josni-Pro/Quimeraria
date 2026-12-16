@@ -2,7 +2,7 @@ export const HEALTH_RULES = Object.freeze({
   maximum:100, maxPenalty:.30, rosterRest:6, specialistsPerArea:2, maxDiscount:.30, maxReserve:6,
   fatigue:{ base:4, actions:.53, actionCap:7.5, specials:.72, specialCap:3, stress:3.2, stressCap:4.5,
     minimum:3, cap:22, hardship:.65, resistanceScale:48, resistanceCap:1.6, regeneration:1.45 },
-  wounds:{ knockout:.59, knockoutMin:.20, knockoutMax:.91, knockoutStress:.07, knockoutStressCap:.17,
+  wounds:{ knockout:.48, knockoutMin:.20, knockoutMax:.91, knockoutStress:.07, knockoutStressCap:.17,
     exposed:.24, survivorCap:.32, survivorStress:.027, safeLife:.52, safeStress:1.4,
     hardship:.035, absorbed:.08, regeneration:.14, armor:.045,
     severeBase:.055, severeStress:.04, severeRisk:.55, severeCap:.16,

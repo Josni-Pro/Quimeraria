@@ -31,6 +31,13 @@ import { acknowledgePackOpening, getBaseCopies, purchasePackBatch, quotePackOpen
 import { packDefinition } from "./pack-config.js";
 import { createBattleAudio } from "./training-audio.js";
 import { isFavorite, toggleFavorite } from "./saved-lists.js";
+import { backupCode, backupFileName, backupSummary, exportBackup, parseBackup } from "./backup.js";
+import { buyHint, claimAchievement, claimAll, claimDailyBonus, claimMission, localDay, pendingRewards, trackProgress, useHint } from "./progression.js";
+import { renderObjectives } from "./objectives-view.js";
+import { evolutionTree } from "./evolution-tree.js";
+import { cardDescription, loreFor } from "./lore.js";
+import { HINT_PRICE } from "./progression-config.js";
+import { hintTokens } from "./progression.js";
 
 const number = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 1 });
 const collator = new Intl.Collator("es-MX");
@@ -45,7 +52,8 @@ const pages = {
   alquimia: { title: "Alquimia", description: "Convierte las aberraciones de las fusiones fallidas en esencias que recuperan sus linajes." },
   coleccion: { title: "Colección", description: "Consulta tus cartas, sus rasgos y las quimeras que has descubierto." },
   sobres: { title: "Tienda de sobres", description: "Compra sobres con óbolos y encuentra materiales para nuevas fusiones." },
-  expediciones: { title: "Expediciones", description: "Envía a tus criaturas de viaje. Vuelven pasado un tiempo con óbolos, cartas o sobres." }
+  expediciones: { title: "Expediciones", description: "Envía a tus criaturas de viaje. Vuelven pasado un tiempo con óbolos, cartas o sobres." },
+  objetivos: { title: "Objetivos", description: "Misiones que cambian cada día y logros permanentes. Todos dan recompensa." }
 };
 
 let persisted;
@@ -59,6 +67,7 @@ let alchemySelection = [];
 let revealRunning = false;
 let revealVisible = false;
 let missionId = EXPEDITION_ROUTES[1].id;
+let goalTab = "misiones";
 let team = [];
 let view = currentView();
 const nav = mountGameNavigation({ section:view,coins:state.coins,onSettings:showSettings,onWallet:showRules });
@@ -627,7 +636,7 @@ function renderExpeditions() {
 }
 
 function render(focus) {
-  nav.update(view,state.coins);
+  nav.update(view,state.coins,pendingRewards(state));
   if ((state.pendingReveal || revealRunning) && !revealVisible) return;
   portraitObserver?.disconnect();
   packMotion?.dispose();
@@ -639,6 +648,7 @@ function render(focus) {
     animatePendingPack();
   }
   if (view === "expediciones") app.innerHTML = renderExpeditions();
+  if (view === "objetivos") app.innerHTML = intro(view) + renderObjectives(state, { tab: goalTab });
   if (view === "alquimia") app.innerHTML = intro(view) + renderAlchemy({ state, selection: alchemySelection, cardFace, order });
   observePortraits();
   if (focus?.action) [...app.querySelectorAll("[data-action]")].find(item => item.dataset.action === focus.action && item.dataset.id === focus.id)?.focus({ preventScroll: true });
@@ -699,6 +709,12 @@ async function allowSpendingFavorites(materials, verb) {
     Si continúas, ${last.length > 1 ? "desaparecerán" : "desaparecerá"} de tu inventario.</p>`, `Sí, ${verb} de todos modos`);
 }
 
+function rewardText(reward) {
+  const parts = [reward.coins ? `${reward.coins} óbolos` : "", reward.hints ? `${reward.hints} ${reward.hints === 1 ? "pista" : "pistas"}` : "",
+    reward.pack ? "un sobre en la tienda" : ""].filter(Boolean);
+  return parts.join(", ") || "sin premio";
+}
+
 function showRules() {
   showModal("Cómo jugar", `<p>Empiezas con ${Object.keys(createGame().inventory).length} cartas y ${ECONOMY.startingCoins} óbolos.</p>
     <ul>
@@ -723,7 +739,41 @@ function showSettings() {
     ${view === "sobres" ? `<div class="animation-settings shop-sound">
       <button type="button" class="button" data-action="pack-mute" aria-pressed="${sound.muted !== false}">${sound.muted === false ? "Silenciar" : "Activar sonido"}</button>
       <label>Volumen <input id="pack-volume" type="range" min="0" max="100" value="${Number.isFinite(sound.volume) ? sound.volume : 28}"></label>
-    </div>` : ""}`);
+    </div>` : ""}
+    <section class="backup-panel" aria-labelledby="backup-title">
+      <h3 id="backup-title">Respaldo de la partida</h3>
+      <p>Tu progreso se guarda solo en este navegador. Descarga un respaldo o copia el código para recuperarlo en otro dispositivo.</p>
+      <div class="animation-settings">
+        <button class="button" type="button" data-action="backup-download">Descargar respaldo</button>
+        <button class="button" type="button" data-action="backup-copy">Copiar código</button>
+        <button class="button" type="button" data-action="backup-import">Restaurar…</button>
+      </div>
+    </section>`);
+}
+
+function showRestore() {
+  showModal("Restaurar partida", `<p>Elige el archivo de respaldo o pega el código. <strong>La partida actual se reemplaza.</strong></p>
+    <label class="backup-file">Archivo de respaldo <input id="backup-file" type="file" accept=".json,.txt,application/json,text/plain"></label>
+    <label class="backup-code">Código de respaldo <textarea id="backup-text" rows="4" placeholder="QMR1:…" spellcheck="false"></textarea></label>
+    <p id="backup-message" role="status"></p>
+    <div class="modal-actions"><button class="button" type="button" data-action="settings">Volver</button>
+      <button class="button button--warning" type="button" data-action="backup-restore">Revisar y restaurar</button></div>`);
+}
+
+async function restoreBackup() {
+  const message = modalContent.querySelector("#backup-message");
+  const file = modalContent.querySelector("#backup-file")?.files?.[0];
+  const text = file ? await file.text() : modalContent.querySelector("#backup-text")?.value ?? "";
+  const parsed = parseBackup(text);
+  if (!parsed.ok) { message.textContent = parsed.error; return; }
+  const now = backupSummary(state), next = parsed.summary;
+  const line = item => `${item.cards} cartas, ${item.discovered} descubrimientos y ${item.coins} óbolos`;
+  const accepted = await confirmChoice("¿Reemplazar la partida?", `<p>Ahora tienes ${line(now)}.</p>
+    <p>El respaldo tiene <strong>${line(next)}</strong>.</p><p>Esto no se puede deshacer, salvo con otro respaldo.</p>`, "Restaurar respaldo");
+  if (!accepted) return;
+  selected = [];
+  const outcome = await transact(() => ({ ok: true, state: parsed.state }), () => showToast("Partida restaurada."), { durable: true });
+  if (outcome.ok && modal.open) modal.close();
 }
 
 function showExplanation(card = latestFusion?.card) {
@@ -794,9 +844,8 @@ function creatureProfile(card, portrait, count) {
   </details>`;
 }
 
-function showCard(id) {
-  const card = getCard(id, state);
-  if (!card) return;
+function cardSheet(card) {
+  const id = card.id;
   const count = state.inventory[id] || 0;
   const portrait = getPortrait(card, state);
   const copies = getBaseCopies(state,id);
@@ -804,8 +853,8 @@ function showCard(id) {
   const owned = view==="forja" || (view==="coleccion" && collectionMode==="owned");
   const occupied = activeCopies(state);
   const health = !aberrant && owned && count ? creatureCopies(state,id) : [];
-  showModal(card.name, `<div class="detail-layout">${cardFace(card, { compact: true, eager: true })}
-    <div>${aberrant ? "" : `<p>${escape(card.description)}</p>`}${statList(card)}
+  return `<div class="detail-layout">${cardFace(card, { compact: true, eager: true })}
+    <div>${aberrant ? "" : `<p>${escape(cardDescription(card, parent => getCard(parent, state)))}</p>`}${statList(card)}
     <div class="card-tags">${traits(card)}</div><div class="detail-ability">${ability(card, true)}</div>
     <p>${count ? `${count} ${count === 1 ? "copia" : "copias"} en el inventario.` : "Sin copias en el inventario."}</p>
     ${aberrant ? renderAberrationDetails({ state, card }) : card.parents.length ? `<p>Materiales · ${escape(cardNames(card.parents).join(" + "))}</p>` : ""}</div></div>
@@ -821,8 +870,74 @@ function showCard(id) {
       ${portrait.src ? `<button class="button" data-action="portrait-card" data-id="${escape(id)}">Ver ilustración</button>` : ""}
       ${card.category === "fusion" ? `<button class="button" data-action="formula-card" data-id="${escape(id)}">Ver fórmula</button>` : ""}
       ${count && isFunctional(card) && card.generation < MAX_GENERATION ? `<button class="button button--primary" data-action="use" data-id="${escape(id)}">Llevar a la forja</button>` : ""}
-    </div>`);
+    </div>`;
 }
+
+const CARD_TABS = [["ficha", "Ficha"], ["historia", "Historia"], ["arbol", "Evoluciones"]];
+let cardTab = "ficha";
+
+function showCard(id, { tab = cardTab } = {}) {
+  const card = getCard(id, state);
+  if (!card) return;
+  const tabs = card.category === "aberration" ? CARD_TABS.slice(0, 2) : CARD_TABS;
+  cardTab = tabs.some(([key]) => key === tab) ? tab : "ficha";
+  const tabsNav = `<nav class="card-tabs" aria-label="Secciones de la carta">${tabs.map(([key, label]) =>
+    `<button type="button" class="card-tab" data-action="card-tab" data-id="${key}" data-card="${escape(id)}" aria-pressed="${cardTab === key}">${label}</button>`).join("")}</nav>`;
+  const content = cardTab === "historia" ? loreSheet(card) : cardTab === "arbol" ? treeSheet(card) : cardSheet(card);
+  showModal(card.name, tabsNav + content);
+}
+
+function loreSheet(card) {
+  const lore = loreFor(card, id => getCard(id, state));
+  if (!lore) return '<p class="empty">Esta carta todavía no tiene historia escrita.</p>';
+  return `<article class="lore-sheet">${lore.sections.map(section =>
+    `<section><h3>${section.label}</h3><p>${escape(section.text)}</p></section>`).join("")}
+    ${card.parents?.length ? `<p class="lore-parents">Progenitores · ${card.parents.map(parent => `<button type="button" class="link-button" data-action="card-open" data-id="${escape(parent)}" data-tab="historia">${escape(getCard(parent, state)?.name ?? parent)}</button>`).join(" + ")}</p>` : ""}</article>`;
+}
+
+function treeNode(node) {
+  const portrait = getPortrait(node.card, state);
+  return `<li><button type="button" class="tree-node" data-action="card-open" data-id="${escape(node.card.id)}" data-tab="arbol">
+      ${portrait.src ? `<img src="${escape(portrait.src)}" alt="" loading="lazy">` : `<span class="tree-sigil">${sigils[node.card.category] ?? "✧"}</span>`}
+      <span>${escape(node.card.name)}</span><small>G${node.card.generation}</small></button>
+    ${node.parents ? `<ul>${node.parents.map(treeNode).join("")}</ul>` : ""}</li>`;
+}
+
+function treeRow(card, row) {
+  const portrait = getPortrait(row.partner, state);
+  const tokens = hintTokens(state);
+  const forms = row.results.map(result => `<i class="tree-form ${result.quality}${result.known ? " known" : ""}" title="${escape(result.known ? result.name : `Forma ${VARIANT_QUALITY_LABELS[result.quality]?.toLowerCase() ?? ""} por descubrir`)}"></i>`).join("");
+  const partner = row.visible
+    ? `<button type="button" class="tree-partner" data-action="card-open" data-id="${escape(row.partner.id)}" data-tab="arbol">`
+    : `<span class="tree-partner hidden" aria-label="Progenitor oculto">`;
+  return `<li class="tree-row${row.visible ? "" : " hidden"}">
+    ${partner}<span class="tree-portrait">${portrait.src ? `<img src="${escape(portrait.src)}" alt="" loading="lazy">` : `<span class="tree-sigil">${sigils[row.partner.category] ?? "✧"}</span>`}</span>
+      <span class="tree-name"><strong>${row.visible ? escape(row.partner.name) : "???"}</strong><small>${row.hinted ? "Revelada con pista" : `Da quimeras G${row.generation}`}</small></span>${row.visible ? "</button>" : "</span>"}
+    <span class="tree-forms" aria-label="${row.found} de ${row.total} formas descubiertas">${forms}<b>${row.found}/${row.total}</b></span>
+    ${row.visible ? (row.found ? `<span class="tree-known">${row.results.filter(result => result.known).map(result => `<button type="button" class="link-button" data-action="card-open" data-id="${escape(result.id)}" data-tab="ficha">${escape(result.name)}</button>`).join(", ")}</span>` : '<span class="tree-known">Ninguna forma descubierta todavía.</span>')
+      : `<button type="button" class="button tree-hint" data-action="use-hint" data-id="${escape(row.partner.id)}" data-card="${escape(card.id)}" ${tokens ? "" : "disabled"}>✧ Usar pista</button>`}
+  </li>`;
+}
+
+function treeSheet(card) {
+  const tree = evolutionTree(state, card.id);
+  if (!tree) return "";
+  const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  const line = totals => `${plural(totals.pairs, "pareja", "parejas")} · ${plural(totals.forms, "forma", "formas")} · ${plural(totals.found, "descubierta", "descubiertas")}${totals.hidden ? ` · ${plural(totals.hidden, "progenitor oculto", "progenitores ocultos")}` : ""}`;
+  const hints = `<div class="tree-hints"><span>Pistas disponibles: <strong>✧ ${hintTokens(state)}</strong></span>
+    <button type="button" class="button" data-action="buy-hint" data-card="${escape(card.id)}" ${state.coins < HINT_PRICE ? "disabled" : ""}>Comprar pista · ${HINT_PRICE} óbolos</button></div>`;
+  return `<section class="tree-sheet">
+    ${tree.ancestors ? `<h3>Linaje</h3><ul class="tree-ancestry">${treeNode({ card: tree.card, parents: tree.ancestors })}</ul>` : ""}
+    ${tree.limit ? `<p class="tree-limit">Esta quimera alcanzó la generación ${MAX_GENERATION}: es el final de su linaje y ya no puede fusionarse.</p>` : `
+      <p class="tree-help">Cada fila es una pareja posible. Los rombos son las formas que puede dar; los brillantes ya los descubriste. Si nunca has fusionado esa pareja, el progenitor aparece oscurecido: descúbrelo en la Forja o usa una pista.</p>
+      ${hints}
+      <h3>Con cartas base <small>${line(tree.totals.base)}</small></h3>
+      <ul class="tree-rows">${tree.base.map(row => treeRow(card, row)).join("")}</ul>
+      ${tree.advanced.length ? `<details class="tree-advanced"><summary>Con tus quimeras descubiertas <small>${line(tree.totals.advanced)}</small></summary>
+        <ul class="tree-rows">${tree.advanced.map(row => treeRow(card, row)).join("")}</ul></details>` : ""}`}
+  </section>`;
+}
+
 
 function showMissionCalculation() {
   const preview = previewExpedition(state, missionId, team, getCard);
@@ -897,7 +1012,8 @@ function refreshSave() {
 async function transact(update, completed = () => {}, { repaint = true, durable = false } = {}) {
   const perform = () => {
     refreshSave();
-    const outcome = update(state);
+    const result = update(state);
+    const outcome = result.ok ? { ...result, state: trackProgress(state, result.state) } : result;
     if (!outcome.ok) {
       if (repaint) render();
       showToast(outcome.error);
@@ -915,8 +1031,10 @@ async function transact(update, completed = () => {}, { repaint = true, durable 
       showToast(error);
       return { ok: false, error };
     }
+    const waiting = pendingRewards(state);
     state = outcome.state;
     completed(outcome);
+    if (pendingRewards(state) > waiting && view !== "objetivos") setTimeout(() => showToast("★ Objetivo cumplido. Reclama tu recompensa en Objetivos."), 1600);
     reconcileSelections();
     if (repaint) render();
     if (storageUnavailable) showToast("El progreso de esta sesión quedará en memoria.");
@@ -1032,6 +1150,49 @@ document.addEventListener("click", async event => {
       render();
       break;
     case "settings": showSettings(); break;
+    case "backup-download": {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([exportBackup(state)], { type: "application/json" }));
+      link.download = backupFileName();
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+      showToast("Respaldo descargado.");
+      break;
+    }
+    case "backup-copy":
+      try {
+        await navigator.clipboard.writeText(backupCode(state));
+        showToast("Código copiado. Guárdalo en un lugar seguro.");
+      } catch {
+        showModal("Código de respaldo", `<p>Copia este código completo y guárdalo:</p><textarea class="backup-output" rows="6" readonly>${escape(backupCode(state))}</textarea>`);
+        modalContent.querySelector(".backup-output")?.select();
+      }
+      break;
+    case "backup-import": showRestore(); break;
+    case "goal-tab":
+      event.preventDefault();
+      goalTab = id;
+      render();
+      break;
+    case "claim-mission":
+      await transact(game => claimMission(game, id), result => showToast(`Misión reclamada: ${rewardText(result.reward)}.`));
+      break;
+    case "claim-bonus":
+      await transact(game => claimDailyBonus(game), result => showToast(`Día completo: ${rewardText(result.reward)}.`));
+      break;
+    case "claim-achievement":
+      await transact(game => claimAchievement(game, id), result => showToast(`Logro reclamado: ${rewardText(result.reward)}.`));
+      break;
+    case "claim-all":
+      await transact(game => claimAll(game), result => showToast(`${result.totals.count} recompensas: ${rewardText({ coins: result.totals.coins, hints: result.totals.hints })}${result.totals.packs ? ` y ${result.totals.packs} ${result.totals.packs === 1 ? "sobre" : "sobres"} en la tienda` : ""}.`));
+      break;
+    case "buy-hint":
+      await transact(game => buyHint(game), () => showToast("Compraste una pista."), { repaint: true });
+      if (modal.open && button.dataset.card) showCard(button.dataset.card, { tab: "arbol" });
+      break;
+    case "backup-restore": await restoreBackup(); break;
     case "animation-mode":
       await transact(game => setAnimationMode(game, id));
       showSettings();
@@ -1051,7 +1212,15 @@ document.addEventListener("click", async event => {
       if (card) showPortrait(card);
       break;
     }
-    case "detail": showCard(id); break;
+    case "detail": showCard(id, { tab: "ficha" }); break;
+    case "card-tab": showCard(button.dataset.card, { tab: id }); break;
+    case "card-open": showCard(id, { tab: button.dataset.tab }); break;
+    case "use-hint": {
+      const cardId = button.dataset.card;
+      const outcome = await transact(game => useHint(game, cardId, id), () => showToast("Pista usada: ya sabes con quién combinarla."));
+      if (outcome.ok && cardId) showCard(cardId, { tab: "arbol" });
+      break;
+    }
     case "heal-copy": {
       const cardId = modal.querySelector("#card-health-copy")?.dataset.card;
       const outcome = await transact(game => healCopies(game, [id]), result => showToast(`Ejemplar curado por ${result.cost} óbolos.`));
@@ -1380,3 +1549,6 @@ if (state.pendingReveal) {
   render();
   if (tutorialStep(state) === "welcome") showWelcome();
 }
+
+// El primer acceso del día cuenta para la racha de días y prepara las misiones.
+if (!storageUnavailable && state.progress?.lifetime?.lastDay !== localDay()) void transact(game => ({ ok: true, state: game }), () => {}, { repaint: !state.pendingReveal });

@@ -2,7 +2,7 @@
 
 Juego de cartas que combina personas, animales actuales, especies extintas, criaturas míticas y deidades. La colección inicial contiene seis cartas y 120 óbolos. Un tutorial opcional de tres pasos regala un Alquimista y un Lobo extra, garantiza la primera quimera y guía la compra del primer sobre y la primera expedición. Saltarlo conserva los óbolos iniciales.
 
-El juego tiene cinco secciones: **Forja** (con **Alquimia** dentro), **Colección**, **Sobres**, **Expediciones** y **Arena**. Las expediciones y la Arena sirven para poner en uso las cartas y ganar óbolos para más sobres.
+El juego tiene seis secciones: **Forja** (con **Alquimia** dentro), **Colección**, **Sobres**, **Expediciones**, **Arena** y **Objetivos**. Las expediciones y la Arena sirven para poner en uso las cartas y ganar óbolos para más sobres; los Objetivos premian lo que haces cada día.
 
 ## Atributos
 
@@ -14,7 +14,18 @@ Una quimera exitosa siempre se nota mejor que sus progenitores: su poder total s
 
 Las expediciones duran de 5 minutos a 8 horas. Cada ruta pide un atributo y un número de cartas, muestra el poder recomendado y vuelve con óbolos y, según la ruta, cartas base o sobres sellados. El resultado se fija con una semilla al salir, así que recargar no lo cambia. Hay tres equipos a la vez como máximo y la Senda del recolector no necesita cartas, para que nadie se quede sin forma de ganar óbolos. Las rutas están en `EXPEDITION_ROUTES` de `docs/expeditions.js`.
 
-La Arena y las expediciones cansan y hieren. La fatiga oscurece la ilustración, cada nivel de herida añade grietas y una carta fuera de combate se muestra partida en fragmentos. Las cartas se recuperan solas con el tiempo (`REST_RULES` en `docs/health.js`) o se curan al instante desde su ficha pagando óbolos.
+La Arena y las expediciones cansan y hieren. La fatiga oscurece la ilustración, cada nivel de herida añade grietas y una carta fuera de combate se muestra partida en fragmentos. Las cartas se recuperan solas con el tiempo (`REST_RULES` en `docs/health.js`) o se curan al instante desde su ficha pagando óbolos. Curar cobra 2, 5 o 9 óbolos por herida leve, moderada o grave, y 1 óbolo por cada 25 puntos de fatiga; la fatiga por debajo de 25 no penaliza ni se cobra. Una criatura que termina un combate por encima del 52 % de su vida no se hiere, aunque haya recibido mucho daño y la hayan curado sus aliados.
+
+## Objetivos, lore y árbol de evoluciones
+
+- **Misiones diarias.** Cada día hay cinco: tres sencillas y dos difíciles, elegidas según la fecha y lo que ya puede hacer la partida (no se pide una G3 a quien no tiene quimeras G2). Las de racha cuentan la racha que ya llevas. Completar las cinco da un premio extra. Están en `MISSION_POOL` de `docs/progression-config.js`.
+- **Logros.** 66 logros permanentes de descubrimiento, Forja y alquimia, colección, combate, expediciones y constancia (días jugados y días seguidos). Todos dan óbolos y muchos dan pistas o sobres.
+- **Pistas.** Revelan qué carta falta en una pareja sin descubrir del árbol de evoluciones. Se ganan en misiones y logros o se compran por 30 óbolos.
+- **Lore.** Cada carta base tiene una historia escrita (origen, vida y hazañas) y las formas reconocidas, como el Kitsune o Jörmungandr, tienen la suya. Las demás quimeras combinan los fragmentos de sus linajes con plantillas elegidas de forma estable, así que cada una tiene una historia propia (`docs/lore.js` y `docs/lore-data.js`).
+- **Árbol de evoluciones.** En la ficha de cada carta: su linaje y todas las parejas posibles, con cuántas formas puede dar cada una y cuántas descubriste. Las parejas que nunca fusionaste ocultan al otro progenitor.
+- **Respaldo.** Configuración permite descargar un archivo o copiar un código con la partida y restaurarla en otro dispositivo.
+
+`node scripts/economy-sim.mjs 8 21` simula tres semanas de un jugador casual y uno activo con Arena, expediciones, Forja, sobres, curación, misiones y logros. Al final, las misiones y los logros añaden alrededor de un 60 % a lo que se gana en la Arena y las expediciones, y curar cuesta entre un 15 y un 20 % de lo que da la Arena.
 
 ## Ejecutar la versión local
 
@@ -153,6 +164,10 @@ node --test tests/arena.mjs
 node --test tests/health.mjs
 node --test tests/expeditions.mjs
 node --test tests/vfx.mjs
+node --test tests/saved-lists.mjs
+node --test tests/backup.mjs
+node --test tests/progression.mjs
+node --test tests/lore.mjs
 ```
 
 Las pruebas cubren probabilidades y progresión, la mejora de las quimeras, el tutorial, las expediciones por tiempo, ilustraciones y linajes, migración de partidas, consumo de recursos y recuperación de una revelación pendiente. Tras ajustar los costos, revisa la distribución de rarezas, la garantía de los sobres y la recuperación de moneda.

@@ -7,6 +7,7 @@ import { arenaProgress } from "../docs/arena-records.js";
 import { CARDS } from "../docs/catalog.js";
 import { createGame, fuseCards, loadGame, serializeGame } from "../docs/engine.js";
 import { creatureCopies } from "../docs/creature-instances.js";
+import { healCost } from "../docs/health.js";
 
 const fights = Number(process.argv[2] ?? 240);
 const reload = game => loadGame(serializeGame(game));
@@ -46,6 +47,12 @@ const add = (key, receipt) => {
   entry.coins += receipt.coins;
   entry.bonus = (entry.bonus ?? 0) + (receipt.bonuses ?? []).filter(line => line.id !== "daily").reduce((sum, line) => sum + line.amount, 0);
   entry.daily = (entry.daily ?? 0) + (receipt.bonuses ?? []).filter(line => line.id === "daily").reduce((sum, line) => sum + line.amount, 0);
+  // Coste de curar al instante la escuadra después del combate.
+  const care = receipt.health.reduce((sum, row) => sum + healCost(row.after), 0);
+  const side = receipt.outcome === "win" ? "careWin" : "careLoss";
+  entry[side] = (entry[side] ?? 0) + care;
+  entry[side + "N"] = (entry[side + "N"] ?? 0) + 1;
+  entry.wounds = (entry.wounds ?? 0) + receipt.health.filter(row => row.after.wound > row.before.wound).length;
 };
 
 for (let i = 0; i < fights; i++) {
@@ -79,5 +86,5 @@ const pct = (a, b) => `${Math.round(a / b * 100)} %`;
 for (const [key, entry] of Object.entries(stats)) {
   const sorted = [...entry.rounds].sort((a, b) => a - b);
   const avg = sorted.reduce((sum, value) => sum + value, 0) / sorted.length;
-  console.log(`${key.padEnd(32)} n=${String(entry.n).padStart(4)}  rondas ${avg.toFixed(1).padStart(4)} (p90 ${sorted[Math.floor(sorted.length * .9)]})  victorias ${pct(entry.win, entry.n).padStart(5)}  empates ${pct(entry.draw, entry.n).padStart(4)}  óbolos/combate ${((entry.coins - entry.daily) / entry.n).toFixed(1)} (bonos ${(entry.bonus / entry.n).toFixed(1)})`);
+  console.log(`${key.padEnd(32)} n=${String(entry.n).padStart(4)}  rondas ${avg.toFixed(1).padStart(4)} (p90 ${sorted[Math.floor(sorted.length * .9)]})  victorias ${pct(entry.win, entry.n).padStart(5)}  empates ${pct(entry.draw, entry.n).padStart(4)}  óbolos/combate ${((entry.coins - entry.daily) / entry.n).toFixed(1)} (bonos ${(entry.bonus / entry.n).toFixed(1)})  curar: tras victoria ${(entry.careWin / (entry.careWinN || 1)).toFixed(1)}, tras derrota ${(entry.careLoss / (entry.careLossN || 1)).toFixed(1)}  heridas/combate ${(entry.wounds / entry.n).toFixed(2)}`);
 }

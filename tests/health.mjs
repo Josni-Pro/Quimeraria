@@ -186,10 +186,26 @@ test("La Forja consume la instancia herida exacta, preserva otras copias y recha
 });
 
 test("Las páginas principales montan las mismas cinco secciones con la misma cabecera",()=>{
-  assert.deepEqual(GAME_SECTIONS.map(([id])=>id),["forja","coleccion","sobres","expediciones","arena"]);
+  assert.deepEqual(GAME_SECTIONS.map(([id])=>id),["forja","coleccion","sobres","expediciones","arena","objetivos"]);
   for (const file of ["index","arena"]) {
     const html=readFileSync(new URL(`../docs/${file}.html`,import.meta.url),"utf8");
     assert.match(html,/<header id="game-nav"><\/header>/);
     assert.match(html,/href="\.\/game-nav\.css"/);
   }
+});
+
+test("Curar cobra por heridas reales y por fatiga que ya penaliza; quien terminó sano no se hiere",()=>{
+  assert.equal(healCost({ fatigue:24,wound:0 }),0);
+  assert.equal(healCost({ fatigue:25,wound:0 }),1);
+  assert.deepEqual([1,2,3].map(wound=>healCost({ fatigue:0,wound })),REST_RULES.woundPrices.slice(1));
+  const game = gameWith({ [copy("lobo")]:{ fatigue:12,wound:0,at:Date.now() } });
+  const tired = healCopies(game,[copy("lobo")]);
+  assert.equal(tired.ok,false);
+  assert.match(tired.error,/se les pasa solo/i);
+  // Recibió más del doble de su vida, pero sus aliados la curaron y terminó entera.
+  const card = getCard("lobo",game);
+  const healed = arenaExposure(card,{ hp:100,maxHp:100,metrics:{ received:240 },stats:{ resistance:10 } },{ actions:4 });
+  assert.equal(healed.chance,0);
+  const battered = arenaExposure(card,{ hp:30,maxHp:100,metrics:{ received:240 },stats:{ resistance:10 } },{ actions:4 });
+  assert.ok(battered.chance > 0);
 });

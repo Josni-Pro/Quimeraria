@@ -16,7 +16,8 @@ export function normalizeHealth(record) {
 
 // Las criaturas se recuperan solas con el paso del tiempo mientras no están
 // en la Arena ni de expedición. Curar al instante cuesta óbolos.
-export const REST_RULES = Object.freeze({ fatiguePerMinute:2, minutesPerWound:20, healPerWound:6, healPerFatigue:20 });
+// Curar cobra por heridas según su gravedad y solo por la fatiga que ya penaliza (25+).
+export const REST_RULES = Object.freeze({ fatiguePerMinute:2, minutesPerWound:20, woundPrices:[0,2,5,9], fatigueStep:25 });
 
 export function restedHealth(record, now = Date.now()) {
   if (!record) return HEALTHY;
@@ -35,14 +36,18 @@ export function minutesToRecover(record) {
 }
 
 export function healCost(record) {
-  return record.wound*REST_RULES.healPerWound+Math.ceil(record.fatigue/REST_RULES.healPerFatigue);
+  return REST_RULES.woundPrices[record.wound]+Math.floor(record.fatigue/REST_RULES.fatigueStep);
 }
 
 export function healCopies(game, ids, now = Date.now()) {
   const busy = new Set((game.arena?.active?.player ?? []).filter(Boolean).map(copy=>copy.copyId));
   const targets = [...new Set(ids)].filter(id=>!busy.has(id));
-  const cost = targets.reduce((sum,id)=>sum+healCost(healthFor(game,id,now)),0);
-  if (!cost) return { ok:false,error:"Estos ejemplares ya están en plena forma." };
+  const records = targets.map(id=>healthFor(game,id,now));
+  const cost = records.reduce((sum,record)=>sum+healCost(record),0);
+  if (!cost) {
+    const wait = Math.max(0,...records.map(minutesToRecover));
+    return { ok:false,error:wait ? `Solo tienen un poco de cansancio, sin penalización. Se les pasa solo en ${wait} min.` : "Estos ejemplares ya están en plena forma." };
+  }
   if (game.coins<cost) return { ok:false,error:`Curarlos cuesta ${cost} óbolos.` };
   const health = { ...game.health };
   for (const id of targets) delete health[id];
@@ -100,7 +105,7 @@ export function arenaExposure(card, unit, { actions = 0, specials = 0, absorbed 
   const knock = unit.hp<=0;
   const risks = hardship*hit.hardship-buffer*hit.absorbed-(regenerative ? hit.regeneration : 0)-(armored ? hit.armor : 0);
   const chance = knock ? Math.max(hit.knockoutMin,Math.min(hit.knockoutMax,hit.knockout+Math.min(hit.knockoutStressCap,stress*hit.knockoutStress)+risks)) :
-    remaining>hit.safeLife && stress<hit.safeStress ? 0 : Math.max(0,Math.min(hit.survivorCap,(1-remaining)*hit.exposed+stress*hit.survivorStress+risks));
+    remaining>hit.safeLife ? 0 : Math.max(0,Math.min(hit.survivorCap,(1-remaining)*hit.exposed+stress*hit.survivorStress+risks));
   const severe = knock ? Math.max(0,Math.min(hit.severeCap,hit.severeBase+Math.max(0,stress-1)*hit.severeStress+risks*hit.severeRisk)) : 0;
   const moderate = knock ? Math.max(hit.moderateFloor,hit.moderate+risks*hit.moderateRisk) :
     remaining<hit.moderateSurvivorLife ? hit.moderateSurvivor : 0;
