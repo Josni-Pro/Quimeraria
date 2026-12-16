@@ -513,6 +513,28 @@ dialog.modal-wide { width: min(1120px, calc(100% - 20px)); }
 .tree-chip.exceptional { border-color: #edc685; color: #edc685; box-shadow: 0 0 10px #edc68544; }
 .tree-chip.known { cursor: pointer; border-width: 2px; }
 .tree-chip.known img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+/* Modo «Todas las ramas» */
+.tree-modes { padding-right: 8px; border-right: 1px solid var(--line); }
+.tree-card.form { padding: 0; cursor: default; border-color: #edc68588; }
+.tree-card.form.folded { border-style: dashed; }
+.tree-form-open { display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; padding: 6px 26px 6px 6px; box-sizing: border-box; border: 0; border-radius: inherit;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tree-card.form .tree-face { width: 44px; height: 44px; }
+.tree-fold { position: absolute; right: -13px; top: 50%; transform: translateY(-50%); min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; box-sizing: border-box;
+  border: 1px solid #edc685; background: #2a1f30; color: #f3dcb1; font: 700 13px/1 var(--sans); cursor: pointer; z-index: 1; }
+.tree-fold[aria-expanded="false"] { background: #edc685; color: #20160f; font-size: 11.5px; }
+.tree-fold:hover { box-shadow: 0 0 0 3px #edc68544; }
+.tree-pending { position: absolute; display: flex; align-items: center; gap: 7px; padding: 0 10px; box-sizing: border-box; border: 1px dashed #5e5170; border-radius: 9px;
+  background: #110d17; color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+.tree-dots { display: flex; gap: 3px; }
+.tree-dots i { width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid #7c6d8e; }
+.tree-dots i.uncommon { border-color: #8fc8ff; }
+.tree-dots i.rare { border-color: #c5a5ff; }
+.tree-dots i.exceptional { border-color: #edc685; }
+.tree-rest { position: absolute; display: flex; align-items: center; gap: 5px; padding: 0 12px; box-sizing: border-box; border: 1px dashed #6b5f7d; border-radius: 10px;
+  background: #120e18; color: var(--muted); font: 12px var(--sans); cursor: pointer; white-space: nowrap; }
+.tree-rest strong { color: #cdb5ff; font-size: 13px; }
+.tree-rest:hover { border-color: var(--bright); color: var(--text); }
 .tree-zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
 .tree-zoom button { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line-bright); background: #1d1526ee; color: var(--text); font: 700 18px/1 var(--sans); cursor: pointer; }
 .tree-zoom button:hover { border-color: var(--bright); }
@@ -521,6 +543,9 @@ dialog.modal-wide { width: min(1120px, calc(100% - 20px)); }
   .tree-hints { margin-left: 0; }
   .tree-help { font-size: 12px; }
   .tree-chip-button { padding: 5px 9px; font-size: 11.5px; }
+  .tree-modes { border-right: 0; padding-right: 0; width: 100%; }
+  .tree-zoom { right: 6px; top: 6px; gap: 4px; }
+  .tree-zoom button { width: 30px; height: 30px; font-size: 15px; }
 }
 /* Insignias proporcionales en cartas estrechas */
 .card-power { font-size: clamp(9px, 7.6cqi, 11px); padding: 2px clamp(3px, 3cqi, 6px); }

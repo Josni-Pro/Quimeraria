@@ -34,9 +34,9 @@ import { isFavorite, toggleFavorite } from "./saved-lists.js";
 import { backupCode, backupFileName, backupSummary, exportBackup, parseBackup } from "./backup.js";
 import { buyHint, claimAchievement, claimAll, claimDailyBonus, claimMission, localDay, pendingRewards, trackProgress, useHint } from "./progression.js";
 import { renderObjectives } from "./objectives-view.js";
-import { evolutionTree } from "./evolution-tree.js";
+import { branchDepthWithin, evolutionBranches, evolutionTree } from "./evolution-tree.js";
 import { createPickCycle } from "./pick-cycle.js";
-import { mountTreeCanvas, treeCanvasMarkup, treeLayout } from "./tree-canvas.js";
+import { branchLayout, mountTreeCanvas, treeCanvasMarkup, treeLayout } from "./tree-canvas.js";
 import { cardDescription, loreFor } from "./lore.js";
 import { HINT_PRICE } from "./progression-config.js";
 import { hintTokens } from "./progression.js";
@@ -684,7 +684,7 @@ function showModal(title, body) {
     <h2 id="modal-title">${escape(title)}</h2>${body}</div>`;
   observePortraits(modalContent);
   if (!modal.open) modal.showModal();
-  modalContent.querySelector(".modal-close").focus();
+  modalContent.querySelector(".modal-close").focus({ preventScroll: true });
 }
 
 // Ventana de confirmación con el estilo del juego. Resuelve true solo si se acepta.
@@ -895,9 +895,10 @@ function cardSheet(card) {
 const CARD_TABS = [["ficha", "Ficha"], ["historia", "Historia"], ["arbol", "Evoluciones"]];
 let cardTab = "ficha";
 
-function showCard(id, { tab = cardTab } = {}) {
+function showCard(id, { tab = cardTab, keepScroll = false } = {}) {
   const card = getCard(id, state);
   if (!card) return;
+  const scroll = keepScroll ? [modal.scrollTop, modalContent.scrollTop] : null;
   const tabs = card.category === "aberration" ? CARD_TABS.slice(0, 2) : CARD_TABS;
   cardTab = tabs.some(([key]) => key === tab) ? tab : "ficha";
   const tabsNav = `<nav class="card-tabs" aria-label="Secciones de la carta">${tabs.map(([key, label]) =>
@@ -905,8 +906,10 @@ function showCard(id, { tab = cardTab } = {}) {
   const content = cardTab === "historia" ? loreSheet(card) : cardTab === "arbol" ? treeSheet(card) : cardSheet(card);
   showModal(card.name, tabsNav + content);
   modal.classList.toggle("modal-wide", cardTab === "arbol");
+  if (scroll) [modal.scrollTop, modalContent.scrollTop] = scroll;
   const viewport = cardTab === "arbol" && modalContent.querySelector(".tree-viewport");
-  if (viewport && treeView) mountTreeCanvas(viewport, treeView.focus, treeView.top);
+  treeCanvas = viewport && treeView ? mountTreeCanvas(viewport, treeView.focus, treeView.top, { restore: treeRestore, paint: paintTreePortrait }) : null;
+  treeRestore = null;
 }
 
 function loreSheet(card) {
@@ -920,11 +923,42 @@ function loreSheet(card) {
 let treeGroup = "base";
 let treeFilter = "all";
 let treeView = null;
+// «Directas» muestra las parejas de la carta; «Todas las ramas» despliega cada
+// forma descubierta con sus propias fusiones hasta el final del linaje.
+let treeMode = "direct";
+const treeFolds = new Map();
+let treeFoldDefault = "auto";
+let treeCanvas = null;
+let treeRestore = null;
+const TREE_NODE_BUDGET = 450;
+
+// Los retratos con arte se muestran al momento; los generados se pintan al
+// verse en el lienzo (ver mountTreeCanvas).
+function treePortrait(id) {
+  const found = getCard(id, state);
+  if (!found) return null;
+  const portrait = getPortrait(found, state, undefined, { defer: true });
+  return portrait.deferred ? { deferred: true } : portrait.src;
+}
+
+function paintTreePortrait(target) {
+  const found = getCard(target.dataset.treePortrait, state);
+  const src = found ? getPortrait(found, state).src : null;
+  if (src) target.innerHTML = `<img src="${escape(src)}" alt="" draggable="false">`;
+  target.removeAttribute("data-tree-portrait");
+}
+
+// Al plegar o desplegar se conserva la vista y la rama tocada no se mueve.
+function keepTreeView(anchorId, box) {
+  treeRestore = treeCanvas ? { view: treeCanvas.view(), anchor: box ? { id: anchorId, left: box.left, top: box.top } : null } : null;
+}
 
 function treeSheet(card) {
-  const tree = evolutionTree(state, card.id);
+  const branches = treeMode === "branches";
+  const tree = branches ? evolutionBranches(state, card.id) : evolutionTree(state, card.id);
   if (!tree) return "";
   const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  if (branches) return branchSheet(card, tree, plural);
   const line = totals => `${plural(totals.pairs, "pareja", "parejas")} · ${plural(totals.forms, "forma", "formas")} · ${plural(totals.found, "descubierta", "descubiertas")}${totals.hidden ? ` · ${plural(totals.hidden, "progenitor oculto", "progenitores ocultos")}` : ""}`;
   const group = tree.advanced.length ? treeGroup : "base";
   const filters = { all: () => true, found: row => row.found > 0, missing: row => row.found < row.total };
@@ -936,14 +970,44 @@ function treeSheet(card) {
   return `<section class="tree-sheet">
     <p class="tree-help">Arrastra para moverte, acerca con la rueda o pellizcando y toca una carta para ver su árbol. Las formas con retrato ya las descubriste; ✧ revela un progenitor oculto.</p>
     <div class="tree-toolbar">
-      ${tree.limit ? "" : `${tree.advanced.length ? `<div class="tree-chips">${chip("tree-group", "base", `Cartas base (${tree.base.length})`, group === "base")}${chip("tree-group", "advanced", `Mis quimeras (${tree.advanced.length})`, group === "advanced")}</div>` : ""}
+      ${tree.limit ? "" : `${treeModeChips(card, chip)}${tree.advanced.length ? `<div class="tree-chips">${chip("tree-group", "base", `Cartas base (${tree.base.length})`, group === "base")}${chip("tree-group", "advanced", `Mis quimeras (${tree.advanced.length})`, group === "advanced")}</div>` : ""}
       <div class="tree-chips">${chip("tree-filter", "all", "Todas", treeFilter === "all")}${chip("tree-filter", "found", "Descubiertas", treeFilter === "found")}${chip("tree-filter", "missing", "Por descubrir", treeFilter === "missing")}</div>`}
       <div class="tree-hints"><span>✧ <strong>${tokens}</strong> ${tokens === 1 ? "pista" : "pistas"}</span>
         <button type="button" class="tree-chip-button" data-action="buy-hint" data-card="${escape(card.id)}" ${state.coins < HINT_PRICE ? "disabled" : ""}>Comprar · ${HINT_PRICE} óbolos</button></div>
     </div>
     <p class="tree-summary">${tree.limit ? `Generación ${MAX_GENERATION}: el final del linaje, ya no puede fusionarse.` : line(group === "advanced" ? tree.totals.advanced : tree.totals.base)}</p>
-    ${treeCanvasMarkup(layout, { portrait: id => { const found = getCard(id, state); return found ? getPortrait(found, state).src : null; },
-      sigil: found => sigils[found.category] ?? "✧", hints: tokens, owner: card.id })}
+    ${treeCanvasMarkup(layout, { portrait: treePortrait, sigil: found => sigils[found.category] ?? "✧", hints: tokens, owner: card.id })}
+  </section>`;
+}
+
+function treeModeChips(card, chip) {
+  return `<div class="tree-chips tree-modes">${chip("tree-mode", "direct", "Directas", treeMode === "direct")}${chip("tree-mode", "branches", "Todas las ramas", treeMode === "branches")}</div>`;
+}
+
+function branchSheet(card, tree, plural) {
+  const auto = branchDepthWithin(tree.root, TREE_NODE_BUDGET);
+  const isOpen = branch => treeFolds.get(branch.card.id) ??
+    (treeFoldDefault === "open" ? true : treeFoldDefault === "closed" ? false : branch.depth <= auto);
+  const layout = branchLayout(tree, isOpen);
+  treeView = { focus: layout.focus, top: layout.contentTop };
+  const chip = (action, id, label, active) => `<button type="button" class="tree-chip-button" data-action="${action}" data-id="${id}" data-card="${escape(card.id)}" aria-pressed="${active}">${label}</button>`;
+  const action = (id, label) => `<button type="button" class="tree-chip-button" data-action="tree-fold-all" data-id="${id}" data-card="${escape(card.id)}">${label}</button>`;
+  const { totals, root } = tree;
+  const deep = totals.forms && root.pairs.some(pair => pair.branches.some(child => child.pairs.length));
+  const summary = tree.limit ? `Generación ${MAX_GENERATION}: el final del linaje, ya no puede fusionarse.`
+    : totals.forms ? `${plural(totals.forms, "forma descubierta", "formas descubiertas")} en sus ramas · llegan hasta G${totals.deepest} · ${root.rest ? `${plural(root.rest, "pareja", "parejas")} de esta carta sin probar` : "ya probaste todas sus parejas"}`
+      : "Todavía no descubres fusiones con esta carta. En «Directas» ves todas sus parejas posibles.";
+  const tokens = hintTokens(state);
+  return `<section class="tree-sheet">
+    <p class="tree-help">Cada forma que descubriste se despliega hacia la derecha con sus propias fusiones, hasta el final del linaje. Pulsa − o + para plegar una rama y toca una carta para ver su árbol.</p>
+    <div class="tree-toolbar">
+      ${tree.limit ? "" : treeModeChips(card, chip)}
+      ${deep ? `<div class="tree-chips">${action("open", "Desplegar todo")}${action("closed", "Plegar todo")}</div>` : ""}
+      <div class="tree-hints"><span>✧ <strong>${tokens}</strong> ${tokens === 1 ? "pista" : "pistas"}</span>
+        <button type="button" class="tree-chip-button" data-action="buy-hint" data-card="${escape(card.id)}" ${state.coins < HINT_PRICE ? "disabled" : ""}>Comprar · ${HINT_PRICE} óbolos</button></div>
+    </div>
+    <p class="tree-summary">${summary}</p>
+    ${treeCanvasMarkup(layout, { portrait: treePortrait, sigil: found => sigils[found.category] ?? "✧", hints: tokens, owner: card.id })}
   </section>`;
 }
 
@@ -1227,6 +1291,15 @@ document.addEventListener("click", async event => {
     case "card-tab": showCard(button.dataset.card, { tab: id }); break;
     case "tree-group": treeGroup = id; showCard(button.dataset.card, { tab: "arbol" }); break;
     case "tree-filter": treeFilter = id; showCard(button.dataset.card, { tab: "arbol" }); break;
+    case "tree-mode": treeMode = id === "branches" ? "branches" : "direct"; showCard(button.dataset.card, { tab: "arbol", keepScroll: true }); break;
+    case "tree-fold": {
+      keepTreeView(id, button.closest("[data-node]")?.getBoundingClientRect());
+      treeFolds.set(id, button.getAttribute("aria-expanded") !== "true");
+      showCard(button.dataset.card, { tab: "arbol", keepScroll: true });
+      break;
+    }
+    case "tree-fold-all": treeFolds.clear(); treeFoldDefault = id; showCard(button.dataset.card, { tab: "arbol", keepScroll: true }); break;
+    case "tree-direct": treeMode = "direct"; treeFilter = "missing"; showCard(id, { tab: "arbol" }); break;
     case "card-open": showCard(id, { tab: button.dataset.tab }); break;
     case "use-hint": {
       const cardId = button.dataset.card;
