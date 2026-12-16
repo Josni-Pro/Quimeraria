@@ -10,5 +10,15 @@ export const FUSION_ART_BATCH_06 = [
       "Hocico rastreador, orejas erguidas, pelaje gris espeso y cola de lobo.",
       "Retorta de cobre, mortero de piedra, frascos turquesa y lentes de laboratorio del oficio alquímico."
     ]
+  },
+  {
+    id: "variant(fusion(alquimista+lobo);enchanted)",
+    parents: ["alquimista", "lobo"],
+    asset: "lote-06/lobo-runico-del-crisol",
+    direction: "Un lobo gris avanza sobre rocas de montaña al atardecer. Runas alquímicas turquesa recorren su pelaje y se encienden con el movimiento; un arco de luz desvía las piedras que le lanzan.",
+    heritage: [
+      "Hocico gris, orejas erguidas, pelaje espeso y cuatro patas de rastreador.",
+      "Runas y círculos alquímicos del color de los reactivos turquesa, grabados en el cuerpo como protección."
+    ]
   }
 ];

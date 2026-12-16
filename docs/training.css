@@ -388,7 +388,7 @@ button:disabled { cursor: default; opacity: .49; }
 #camp-formation-hint {flex:1 1 220px;font-size:12px;color:var(--muted);line-height:1.4;}
 .slot-actions {display:flex;gap:6px;flex-wrap:wrap;}
 .slot-actions .camp-btn {min-height:34px;padding:5px 11px;font-size:12px;}
-.formation-slots .is-moving {outline:2px dashed var(--gold);outline-offset:2px;animation:slot-lift .9s ease-in-out infinite alternate;}
+.formation-slots .is-moving {outline:2px solid var(--gold);outline-offset:2px;box-shadow:0 0 18px #e2bd7d66;transform:translateY(-2px);}
 .formation-slots .is-drop {outline:1px dashed #9fdcae;outline-offset:2px;}
 @keyframes slot-lift {from {transform:translateY(0);} to {transform:translateY(-3px);}}
 
@@ -417,3 +417,16 @@ button:disabled { cursor: default; opacity: .49; }
 @media (prefers-reduced-motion: reduce) { .formation-slots .is-moving {animation:none;} }
 .squad-note {color:#cfe8d6;font-weight:600;}
 .roster-fav {font-style:normal;color:#ffd76b;}
+
+/* Formación: selección directa, ficha (≡) y quitar (×) */
+.slot-wrap {position:relative;display:grid;}
+.slot-wrap > .unit-card {width:100%;-webkit-touch-callout:none;user-select:none;}
+.slot-info,.slot-remove {position:absolute;z-index:3;display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:50%;
+  border:1px solid #f3dfbb88;background:#1a1222e6;color:#f3dfbb;font:700 14px/1 system-ui,sans-serif;cursor:pointer;box-shadow:0 2px 6px #0008;}
+.slot-info {top:5px;left:5px;font-size:13px;border-radius:6px;}
+.slot-remove {top:-8px;right:-8px;background:#7c2b2b;border-color:#ffb3a7;color:#fff;font-size:16px;}
+.slot-info:hover {background:#3a2a46;}
+.slot-remove:hover {background:#a23a3a;}
+.slot-wrap.is-selected > .unit-card {outline:2px solid var(--gold);outline-offset:2px;}
+@media (hover:none) { .slot-info {opacity:.85;} }
+.slot-wrap.is-selected .unit-badge {right:auto;left:34px;}
