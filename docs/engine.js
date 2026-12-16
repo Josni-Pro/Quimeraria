@@ -363,6 +363,11 @@ export function previewFusion(state,idA,idB,copyIds) {
   return presentation;
 }
 
+// Comprobación barata de si dos cartas pueden fusionarse, sin calcular variantes.
+export function canFuse(state, idA, idB) {
+  return !checkParents(getCard(idA, state), getCard(idB, state), { allowIdenticalFusion: true });
+}
+
 export function inspectFusionVariants(state, idA, idB) {
   const [a, b] = [idA, idB].sort().map(id => getCard(id, state));
   const invalid = checkParents(a, b, { allowIdenticalFusion: true });
