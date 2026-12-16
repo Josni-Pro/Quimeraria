@@ -1,4 +1,5 @@
 import { loadGame, serializeGame } from "./engine.js";
+import { trackProgress } from "./progression.js";
 
 export const SAVE_KEY = "quimeraria:partida:v1";
 export const PRESENTATION_KEY = "quimeraria:entrenamiento:preferencias:v1";
@@ -16,9 +17,13 @@ export function presentationPreferences() {
 export async function commitGame(operation) {
   const commit = () => {
     try {
-      const result = operation(loadGame(localStorage.getItem(SAVE_KEY)));
-      if (result.ok) localStorage.setItem(SAVE_KEY,serializeGame(result.state));
-      return result;
+      const before = loadGame(localStorage.getItem(SAVE_KEY));
+      const result = operation(before);
+      if (!result.ok) return result;
+      // Cada cambio guardado alimenta misiones y logros.
+      const tracked = { ...result, state: trackProgress(before,result.state) };
+      localStorage.setItem(SAVE_KEY,serializeGame(tracked.state));
+      return tracked;
     } catch {
       return { ok:false,error:"El navegador impide guardar la partida." };
     }

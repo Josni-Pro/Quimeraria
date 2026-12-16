@@ -3,7 +3,7 @@ import { commitGame, presentationPreferences, PRESENTATION_KEY, readGame } from 
 
 export const GAME_SECTIONS = [
   ["forja","Forja","✦"], ["coleccion","Colección","▤"], ["sobres","Sobres","▣"],
-  ["expediciones","Expediciones","⚑"], ["arena","Arena","⚔","arena.html"]
+  ["expediciones","Expediciones","⚑"], ["arena","Arena","⚔","arena.html"], ["objetivos","Objetivos","★"]
 ];
 // Alquimia vive dentro de la Forja y marca la misma pestaña.
 const SECTION_ALIASES = { alquimia:"forja" };
@@ -56,7 +56,7 @@ export function mountGameNavigation({ section,coins,onSettings,onSaved,onWallet 
   header.innerHTML = `<div class="game-nav-inner">
     <a class="game-nav-brand" href="${home}#forja" aria-label="Quimeraria, Forja"><span aria-hidden="true">✧</span> Quimeraria</a>
     <nav id="game-nav-links" aria-label="Secciones del juego">${GAME_SECTIONS.map(([id,label,icon,page])=>
-      `<a data-section="${id}" href="${page ? "./"+page : home+"#"+id}"><span aria-hidden="true">${icon}</span> ${label}</a>`).join("")}</nav>
+      `<a data-section="${id}" href="${page ? "./"+page : home+"#"+id}"><span aria-hidden="true">${icon}</span> ${label}${id==="objetivos" ? '<b class="game-nav-badge" hidden></b>' : ""}</a>`).join("")}</nav>
     <div class="game-nav-actions">
       ${onWallet ? '<button type="button" id="game-nav-wallet" aria-label="Óbolos y reglas"></button>' : '<span id="game-nav-wallet"></span>'}
       <button type="button" id="game-nav-settings-button" aria-label="Configuración" title="Configuración">⚙︎</button>
@@ -80,8 +80,13 @@ export function mountGameNavigation({ section,coins,onSettings,onSaved,onWallet 
   });
   header.querySelector("#game-nav-settings-button").addEventListener("click",onSettings ?? (()=>openPreferences(onSaved)));
   if (onWallet) wallet.addEventListener("click",onWallet);
-  function update(section,balance) {
+  const badge = header.querySelector(".game-nav-badge");
+  // alerts: recompensas de misiones y logros listas para reclamar.
+  function update(section,balance,alerts = 0) {
     const id = SECTION_ALIASES[section] ?? section;
+    badge.hidden = !alerts;
+    badge.textContent = alerts > 9 ? "9+" : String(alerts);
+    badge.setAttribute("aria-label",`${alerts} recompensas por reclamar`);
     for (const link of links) {
       if (link.dataset.section===id) link.setAttribute("aria-current","page");
       else link.removeAttribute("aria-current");

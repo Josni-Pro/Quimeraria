@@ -217,7 +217,7 @@ function settle(game, arena, active, battle, outcome) {
   for(const pack of seals) next = grantSealedPacks(next,pack,1).state;
   const receipt = { id:active.id, name:offer.name, family:offer.family, kind:offer.kind, difficulty:offer.difficulty,
     outcome, delta:points-arena.points, points, coins:payment, baseCoins:win ? coins : 0, bonuses:bonuses.lines, packs:seals,ranks,
-    champion:firstChampion, challenge:firstChallenge, rounds,
+    champion:firstChampion, challenge:firstChallenge, rounds, streak, tactics:battle?.commands?.player?.used?.length ?? 0,
     team:active.player.map(entry=>entry?.profile.name ?? null),health:recovery.changes,rested:recovery.rested };
   next.arena = { ...arena,active:null,points,peak,serial:arena.serial+1,...(win && { lastWinDay:today }),
     wins:arena.wins+Number(win),losses:arena.losses+Number(loss),draws:arena.draws+Number(outcome==="draw"),
