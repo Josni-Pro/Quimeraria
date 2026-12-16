@@ -49,7 +49,7 @@ export function builderShell(model) {
         ${model.squadsEnabled ? '<div class="squad-bar" id="camp-squads"></div>' : ""}
         <div class="formation-board"><div class="formation-slots" id="camp-formation"></div></div>
         <div class="foot-actions"><span id="camp-formation-hint" role="status"></span>
-          <div class="slot-actions">${button("move-slot", "Mover", "quiet", 'id="camp-move"')}${button("slot-details", "Ficha", "quiet", 'id="camp-slot-details"')}${button("remove", "Quitar", "quiet", 'id="camp-remove"')}</div></div>
+</div>
       </section>
       <section class="camp-panel rival" aria-labelledby="camp-rival-title">
         <p class="eyebrow">Oposición</p><h2 id="camp-rival-title">Escuadra rival</h2>
@@ -87,11 +87,21 @@ export function unitCard(unit, art, options = {}) {
   </button>`;
 }
 
-export function builderFormation(slots, selected, portrait, clinical, moving = null) {
-  const cards = slots.map((entry, index) => unitCard(entry?.profile, entry ? portrait(entry.profile.cardId) : null,
-    { attrs: `data-slot="${index}" aria-pressed="${index === selected || index === moving}"`, selected: index === selected && moving === null,
-      moving: index === moving, drop: moving !== null && index !== moving, label: SLOTS[index],
-      condition:clinical && entry ? entry.condition.blocked || `${entry.condition.fatigue} · ${entry.health.fatigue}/100${entry.health.wound ? " · "+entry.condition.wound : ""}` : "" }));
+// Una criatura seleccionada se mueve al tocar otra plaza; ≡ abre su ficha y × la quita.
+export function builderFormation(slots, selected, portrait, clinical) {
+  const carrying = selected !== null && Boolean(slots[selected]);
+  const cards = slots.map((entry, index) => {
+    const chosen = index === selected;
+    const card = unitCard(entry?.profile, entry ? portrait(entry.profile.cardId) : null,
+      { attrs: `data-slot="${index}" aria-pressed="${chosen}"`, selected: chosen, moving: chosen && carrying,
+        drop: carrying && !chosen, label: SLOTS[index],
+        condition:clinical && entry ? entry.condition.blocked || `${entry.condition.fatigue} · ${entry.health.fatigue}/100${entry.health.wound ? " · "+entry.condition.wound : ""}` : "" });
+    if (!entry) return card;
+    const name = escape(entry.profile.name);
+    return `<div class="slot-wrap${chosen ? " is-selected" : ""}">${card}
+      <button type="button" class="slot-info" data-camp="slot-info" data-index="${index}" aria-label="Ver la ficha de ${name}" title="Ver ficha">≡</button>
+      ${chosen ? `<button type="button" class="slot-remove" data-camp="slot-remove" data-index="${index}" aria-label="Quitar a ${name} de la formación" title="Quitar de la formación">×</button>` : ""}</div>`;
+  });
   return rank("Vanguardia") + cards.slice(0,3).join("") + rank("Retaguardia") + cards.slice(3).join("");
 }
 

@@ -35,6 +35,8 @@ import { backupCode, backupFileName, backupSummary, exportBackup, parseBackup } 
 import { buyHint, claimAchievement, claimAll, claimDailyBonus, claimMission, localDay, pendingRewards, trackProgress, useHint } from "./progression.js";
 import { renderObjectives } from "./objectives-view.js";
 import { evolutionTree } from "./evolution-tree.js";
+import { createPickCycle } from "./pick-cycle.js";
+import { mountTreeCanvas, treeCanvasMarkup, treeLayout } from "./tree-canvas.js";
 import { cardDescription, loreFor } from "./lore.js";
 import { HINT_PRICE } from "./progression-config.js";
 import { hintTokens } from "./progression.js";
@@ -141,7 +143,7 @@ function intro(id) {
 
 function tutorialBanner(id) {
   const step = tutorialStep(state);
-  if (id === "sobres" && state.pendingPack && !shop.away) return "";
+  if (id === "sobres" && state.pendingPack && !shop.away && !openingComplete(state.pendingPack)) return "";
   const skip = '<button type="button" class="button button--quiet" data-action="tutorial-skip">Saltar tutorial</button>';
   const box = (index, title, body, action = "") => `<aside class="tutorial-banner" aria-label="Tutorial"><span class="tutorial-step">Paso ${index} de 3</span>
     <div><strong>${title}</strong><p>${body}</p></div><div class="tutorial-actions">${action}${skip}</div></aside>`;
@@ -501,9 +503,25 @@ function renderForge() {
     </div>${renderResult()}</section>${renderInventory()}`;
 }
 
+const openingComplete = pending => Boolean(pending) &&
+  pending.revealed.length === pending.packs.reduce((total, pack) => total + pack.cards.length, 0);
+
+// Los resultados de una apertura se muestran en una ventana sobre la tienda.
 function renderShop() {
-  if (!state.pendingPack || shop.away) return renderPackShop(state,shop);
-  return renderPackOpening(state,shop,id => getCard(id,state),card => getPortrait(card,state).src);
+  const pending = state.pendingPack;
+  if (!pending || shop.away) return renderPackShop(state,shop);
+  const opening = renderPackOpening(state,shop,id => getCard(id,state),card => getPortrait(card,state).src);
+  if (!openingComplete(pending)) return opening;
+  return renderPackShop({ ...state, pendingPack: null },shop) + `<div class="pack-results-layer" id="pack-results-layer">
+    <div class="pack-results-window" role="dialog" aria-modal="true" aria-label="Cartas obtenidas">
+      <button type="button" class="pack-results-close" data-action="pack-result-leave" data-id="sobres" aria-label="Cerrar resultados y volver a Sobres">×</button>
+      ${opening}</div></div>`;
+}
+
+async function closePackResults() {
+  const opening = state.pendingPack;
+  if (!openingComplete(opening)) return;
+  await transact(game => acknowledgePackOpening(game, opening.id), resetOpening, { durable: true, repaint: view === "sobres" });
 }
 
 function animatePendingPack() {
@@ -661,6 +679,7 @@ function showToast(message) {
 }
 
 function showModal(title, body) {
+  modal.classList.remove("modal-wide");
   modalContent.innerHTML = `<div class="modal-inner"><button class="help-button modal-close" aria-label="Cerrar" data-action="close">×</button>
     <h2 id="modal-title">${escape(title)}</h2>${body}</div>`;
   observePortraits(modalContent);
@@ -885,6 +904,9 @@ function showCard(id, { tab = cardTab } = {}) {
     `<button type="button" class="card-tab" data-action="card-tab" data-id="${key}" data-card="${escape(id)}" aria-pressed="${cardTab === key}">${label}</button>`).join("")}</nav>`;
   const content = cardTab === "historia" ? loreSheet(card) : cardTab === "arbol" ? treeSheet(card) : cardSheet(card);
   showModal(card.name, tabsNav + content);
+  modal.classList.toggle("modal-wide", cardTab === "arbol");
+  const viewport = cardTab === "arbol" && modalContent.querySelector(".tree-viewport");
+  if (viewport && treeView) mountTreeCanvas(viewport, treeView.focus, treeView.top);
 }
 
 function loreSheet(card) {
@@ -895,49 +917,35 @@ function loreSheet(card) {
     ${card.parents?.length ? `<p class="lore-parents">Progenitores · ${card.parents.map(parent => `<button type="button" class="link-button" data-action="card-open" data-id="${escape(parent)}" data-tab="historia">${escape(getCard(parent, state)?.name ?? parent)}</button>`).join(" + ")}</p>` : ""}</article>`;
 }
 
-function treeNode(node) {
-  const portrait = getPortrait(node.card, state);
-  return `<li><button type="button" class="tree-node" data-action="card-open" data-id="${escape(node.card.id)}" data-tab="arbol">
-      ${portrait.src ? `<img src="${escape(portrait.src)}" alt="" loading="lazy">` : `<span class="tree-sigil">${sigils[node.card.category] ?? "✧"}</span>`}
-      <span>${escape(node.card.name)}</span><small>G${node.card.generation}</small></button>
-    ${node.parents ? `<ul>${node.parents.map(treeNode).join("")}</ul>` : ""}</li>`;
-}
-
-function treeRow(card, row) {
-  const portrait = getPortrait(row.partner, state);
-  const tokens = hintTokens(state);
-  const forms = row.results.map(result => `<i class="tree-form ${result.quality}${result.known ? " known" : ""}" title="${escape(result.known ? result.name : `Forma ${VARIANT_QUALITY_LABELS[result.quality]?.toLowerCase() ?? ""} por descubrir`)}"></i>`).join("");
-  const partner = row.visible
-    ? `<button type="button" class="tree-partner" data-action="card-open" data-id="${escape(row.partner.id)}" data-tab="arbol">`
-    : `<span class="tree-partner hidden" aria-label="Progenitor oculto">`;
-  return `<li class="tree-row${row.visible ? "" : " hidden"}">
-    ${partner}<span class="tree-portrait">${portrait.src ? `<img src="${escape(portrait.src)}" alt="" loading="lazy">` : `<span class="tree-sigil">${sigils[row.partner.category] ?? "✧"}</span>`}</span>
-      <span class="tree-name"><strong>${row.visible ? escape(row.partner.name) : "???"}</strong><small>${row.hinted ? "Revelada con pista" : `Da quimeras G${row.generation}`}</small></span>${row.visible ? "</button>" : "</span>"}
-    <span class="tree-forms" aria-label="${row.found} de ${row.total} formas descubiertas">${forms}<b>${row.found}/${row.total}</b></span>
-    ${row.visible ? (row.found ? `<span class="tree-known">${row.results.filter(result => result.known).map(result => `<button type="button" class="link-button" data-action="card-open" data-id="${escape(result.id)}" data-tab="ficha">${escape(result.name)}</button>`).join(", ")}</span>` : '<span class="tree-known">Ninguna forma descubierta todavía.</span>')
-      : `<button type="button" class="button tree-hint" data-action="use-hint" data-id="${escape(row.partner.id)}" data-card="${escape(card.id)}" ${tokens ? "" : "disabled"}>✧ Usar pista</button>`}
-  </li>`;
-}
+let treeGroup = "base";
+let treeFilter = "all";
+let treeView = null;
 
 function treeSheet(card) {
   const tree = evolutionTree(state, card.id);
   if (!tree) return "";
   const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
   const line = totals => `${plural(totals.pairs, "pareja", "parejas")} · ${plural(totals.forms, "forma", "formas")} · ${plural(totals.found, "descubierta", "descubiertas")}${totals.hidden ? ` · ${plural(totals.hidden, "progenitor oculto", "progenitores ocultos")}` : ""}`;
-  const hints = `<div class="tree-hints"><span>Pistas disponibles: <strong>✧ ${hintTokens(state)}</strong></span>
-    <button type="button" class="button" data-action="buy-hint" data-card="${escape(card.id)}" ${state.coins < HINT_PRICE ? "disabled" : ""}>Comprar pista · ${HINT_PRICE} óbolos</button></div>`;
+  const group = tree.advanced.length ? treeGroup : "base";
+  const filters = { all: () => true, found: row => row.found > 0, missing: row => row.found < row.total };
+  const rows = (group === "advanced" ? tree.advanced : tree.base).filter(filters[treeFilter] ?? filters.all);
+  const layout = treeLayout(tree, rows);
+  treeView = { focus: layout.focus, top: layout.contentTop };
+  const chip = (action, id, label, active) => `<button type="button" class="tree-chip-button" data-action="${action}" data-id="${id}" data-card="${escape(card.id)}" aria-pressed="${active}">${label}</button>`;
+  const tokens = hintTokens(state);
   return `<section class="tree-sheet">
-    ${tree.ancestors ? `<h3>Linaje</h3><ul class="tree-ancestry">${treeNode({ card: tree.card, parents: tree.ancestors })}</ul>` : ""}
-    ${tree.limit ? `<p class="tree-limit">Esta quimera alcanzó la generación ${MAX_GENERATION}: es el final de su linaje y ya no puede fusionarse.</p>` : `
-      <p class="tree-help">Cada fila es una pareja posible. Los rombos son las formas que puede dar; los brillantes ya los descubriste. Si nunca has fusionado esa pareja, el progenitor aparece oscurecido: descúbrelo en la Forja o usa una pista.</p>
-      ${hints}
-      <h3>Con cartas base <small>${line(tree.totals.base)}</small></h3>
-      <ul class="tree-rows">${tree.base.map(row => treeRow(card, row)).join("")}</ul>
-      ${tree.advanced.length ? `<details class="tree-advanced"><summary>Con tus quimeras descubiertas <small>${line(tree.totals.advanced)}</small></summary>
-        <ul class="tree-rows">${tree.advanced.map(row => treeRow(card, row)).join("")}</ul></details>` : ""}`}
+    <p class="tree-help">Arrastra para moverte, acerca con la rueda o pellizcando y toca una carta para ver su árbol. Las formas con retrato ya las descubriste; ✧ revela un progenitor oculto.</p>
+    <div class="tree-toolbar">
+      ${tree.limit ? "" : `${tree.advanced.length ? `<div class="tree-chips">${chip("tree-group", "base", `Cartas base (${tree.base.length})`, group === "base")}${chip("tree-group", "advanced", `Mis quimeras (${tree.advanced.length})`, group === "advanced")}</div>` : ""}
+      <div class="tree-chips">${chip("tree-filter", "all", "Todas", treeFilter === "all")}${chip("tree-filter", "found", "Descubiertas", treeFilter === "found")}${chip("tree-filter", "missing", "Por descubrir", treeFilter === "missing")}</div>`}
+      <div class="tree-hints"><span>✧ <strong>${tokens}</strong> ${tokens === 1 ? "pista" : "pistas"}</span>
+        <button type="button" class="tree-chip-button" data-action="buy-hint" data-card="${escape(card.id)}" ${state.coins < HINT_PRICE ? "disabled" : ""}>Comprar · ${HINT_PRICE} óbolos</button></div>
+    </div>
+    <p class="tree-summary">${tree.limit ? `Generación ${MAX_GENERATION}: el final del linaje, ya no puede fusionarse.` : line(group === "advanced" ? tree.totals.advanced : tree.totals.base)}</p>
+    ${treeCanvasMarkup(layout, { portrait: id => { const found = getCard(id, state); return found ? getPortrait(found, state).src : null; },
+      sigil: found => sigils[found.category] ?? "✧", hints: tokens, owner: card.id })}
   </section>`;
 }
-
 
 function showMissionCalculation() {
   const preview = previewExpedition(state, missionId, team, getCard);
@@ -949,6 +957,8 @@ function showMissionCalculation() {
     <p>${escape(preview.forecast.label)}. Con poder suficiente el botín crece hasta un 30 %; por debajo del 70 % alguna carta puede volver herida.</p>`);
 }
 
+const cycleChoice = createPickCycle();
+
 function choose(id) {
   const card = getCard(id, state);
   if (!isFunctional(card) || !state.inventory[id]) return;
@@ -956,29 +966,28 @@ function choose(id) {
     showToast("Esta quimera alcanzó su límite de fusión.");
     return;
   }
-  const copies = selected.filter(item => item === id).length;
-  if (copies >= state.inventory[id]) {
+  const step = cycleChoice("forge", selected, id, 2, state.inventory[id]);
+  if (step === "remove") {
     const slot = selected.lastIndexOf(id);
     selected.splice(slot,1);
     chosenCopies.splice(slot,1);
-  } else if (selected.length < 2) {
+  } else if (step === "add") {
     chosenCopies[selected.length] = "";
     selected.push(id);
-  } else {
-    const slot = selected[1] === id ? 0 : 1;
-    selected[slot] = id;
-    chosenCopies[slot] = "";
+  } else if (step === "replace") {
+    selected[1] = id;
+    chosenCopies[1] = "";
   }
   latestFusion = null;
 }
 
 function teamPick(id) {
-  const copies = team.filter(item => item === id).length;
   const slots = expeditionRoute(missionId).slots;
   if (slots === 0 || !isFunctional(getCard(id, state))) return;
-  if (copies >= state.inventory[id]) team.splice(team.lastIndexOf(id), 1);
-  else if (team.length < slots) team.push(id);
-  else team[slots - 1] = id;
+  const step = cycleChoice("expedition", team, id, slots, state.inventory[id]);
+  if (step === "remove") team.splice(team.lastIndexOf(id), 1);
+  else if (step === "add") team.push(id);
+  else if (step === "replace") team[slots - 1] = id;
   lastExpedition = null;
 }
 
@@ -1111,6 +1120,8 @@ function scrollToInventory() {
 function changeView() {
   const destination = currentView();
   if (destination !== view) {
+    // Salir de Sobres cierra los resultados ya vistos: al volver se ve la tienda.
+    if (view === "sobres" && openingComplete(state.pendingPack)) void closePackResults();
     saveSectionFilters();
     view = destination;
     ({ category,query } = filtersByView[view] ?? { category:"all",query:"" });
@@ -1214,6 +1225,8 @@ document.addEventListener("click", async event => {
     }
     case "detail": showCard(id, { tab: "ficha" }); break;
     case "card-tab": showCard(button.dataset.card, { tab: id }); break;
+    case "tree-group": treeGroup = id; showCard(button.dataset.card, { tab: "arbol" }); break;
+    case "tree-filter": treeFilter = id; showCard(button.dataset.card, { tab: "arbol" }); break;
     case "card-open": showCard(id, { tab: button.dataset.tab }); break;
     case "use-hint": {
       const cardId = button.dataset.card;
@@ -1398,11 +1411,11 @@ document.addEventListener("click", async event => {
     case "pack-result-leave": {
       const opening = state.pendingPack?.id;
       const outcome = await transact(game => acknowledgePackOpening(game,opening),resetOpening,{ durable:true });
-      if (outcome.ok) {
+      if (outcome.ok && id !== view) {
         location.hash = id;
         changeView();
         window.scrollTo({ top: 0 });
-      }
+      } else if (outcome.ok) focusShop("pack-vault");
       break;
     }
     case "mission":
@@ -1513,6 +1526,13 @@ app.addEventListener("input", event => {
 });
 
 window.addEventListener("hashchange", changeView);
+// Tocar fuera de la ventana de resultados o pulsar Escape la cierra.
+app.addEventListener("click", event => {
+  if (event.target.id === "pack-results-layer") void closePackResults();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !modal.open && app.querySelector("#pack-results-layer")) void closePackResults();
+});
 window.addEventListener("storage", event => {
   if (event.key !== SAVE_KEY || !event.newValue || event.newValue === persisted) return;
   state = loadGame(event.newValue);

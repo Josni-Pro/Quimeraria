@@ -48,7 +48,7 @@ try { settings = JSON.parse(localStorage.getItem(preferenceKey)); } catch { /* U
 const ui = {
   filters: { search: "", generation: "", role: "", cost: "", affinity: "", family: "", available: "", ...savedRosterFilters(), sort: ordering.by, direction: ordering.direction },
   filtersOpen: false, seedOpen: false, page: 0, seed: 1977, scout: "watch", difficulty: "normal",
-  slots: Array(TRAINING_RULES.slots).fill(null), selected: null, moving: null, squad: savedSquadIndex(), speed: [1,2,4].includes(settings?.speed) ? settings.speed : 1,
+  slots: Array(TRAINING_RULES.slots).fill(null), selected: null, squad: savedSquadIndex(), speed: [1,2,4].includes(settings?.speed) ? settings.speed : 1,
   quality: ["full","reduced","minimal"].includes(settings?.quality) ? settings.quality : "reduced",
   volume: Number.isFinite(settings?.volume) ? Math.max(0,Math.min(100,settings.volume)) : 28,
   muted: settings?.muted !== false, auto: false, instant: false, elapsed: 0, armed: null, detailId: null,
@@ -165,17 +165,11 @@ function showRoster() {
 function showFormation() {
   const used = budgetUsed(ui.slots);
   const view = root.querySelector("#camp-formation");
-  view.innerHTML = builderFormation(ui.slots, ui.selected, portrait,arenaMode,ui.moving);
+  view.innerHTML = builderFormation(ui.slots, ui.selected, portrait,arenaMode);
   const offer = ui.encounter;
   const maximum = offer?.kind === "challenge" ? offer.budget : TRAINING_RULES.budget;
   updateBudget(root.querySelector("#camp-budget"),ui.slots,maximum);
   const chosen = ui.selected !== null ? ui.slots[ui.selected] : null;
-  root.querySelector("#camp-remove").disabled = !chosen || ui.moving !== null;
-  root.querySelector("#camp-slot-details").disabled = !chosen;
-  const moveButton = root.querySelector("#camp-move");
-  moveButton.disabled = !chosen && ui.moving === null;
-  moveButton.textContent = ui.moving !== null ? "Cancelar movimiento" : "Mover";
-  moveButton.setAttribute("aria-pressed", String(ui.moving !== null));
   showSquads();
   const copies = availableCopies(roster);
   const validation = offer ? validateArenaTeam(ui.slots,offer,copies) : validateFormation(ui.slots,TRAINING_RULES,copies);
@@ -188,11 +182,9 @@ function showFormation() {
     `${SCOUTS[ui.scout].description} ${enemyBudget} pts para este ensayo.`;
   root.querySelector("#camp-rival").innerHTML = opponent.filter(Boolean).map(({ profile }) =>
     `<img src="${escape(portrait(profile.cardId, "enemy"))}" alt="${escape(profile.name)}" title="${escape(profile.name)}" loading="lazy">`).join("");
-  const moving = ui.moving !== null ? ui.slots[ui.moving] : null;
-  const instruction = moving ? `Toca la plaza a la que quieres llevar a ${moving.profile.name}. Si está ocupada, se intercambian.`
-    : chosen ? `${chosen.profile.name} seleccionada: puedes moverla, ver su ficha o quitarla. Tócala otra vez para soltarla.`
+  const instruction = chosen ? `Elegiste a ${chosen.profile.name}: toca otra plaza para llevarla allí (si está ocupada, se intercambian). Toca de nuevo su carta para soltarla o pulsa × para quitarla de la formación.`
     : ui.selected !== null ? `Elige una criatura de tu colección para la ${SLOTS[ui.selected].toLocaleLowerCase("es")}.`
-    : "Elige criaturas de tu colección: ocuparán el primer hueco libre. Toca una plaza para escoger dónde va o para moverla.";
+    : "Toca una criatura para moverla. Para ver su ficha, pulsa ≡ o mantenla presionada.";
   root.querySelector("#camp-formation-hint").textContent = instruction;
   root.querySelector("#camp-feedback").textContent = message || (offer && !validation.ok ? validation.error : "");
 }
@@ -220,21 +212,19 @@ function place(id,copyId) {
   ui.slots[destination] = copy;
   saveFormation();
   ui.selected = null;
-  ui.moving = null;
   message = "";
   showFormation();
   showRoster();
 }
 
-// Tocar una plaza la selecciona; tocarla otra vez la suelta. Mover es una acción explícita.
+// Tocar una criatura la selecciona; tocar otra plaza la mueve allí y la suelta;
+// tocarla otra vez la deselecciona. Una plaza vacía seleccionada recibe la próxima carta.
 function selectSlot(index) {
-  if (ui.moving !== null) {
-    if (index !== ui.moving) {
-      [ui.slots[index], ui.slots[ui.moving]] = [ui.slots[ui.moving], ui.slots[index]];
-      saveFormation();
-      ui.selected = null;
-    } else ui.selected = index;
-    ui.moving = null;
+  const carrying = ui.selected !== null && ui.slots[ui.selected];
+  if (carrying && index !== ui.selected) {
+    [ui.slots[index], ui.slots[ui.selected]] = [ui.slots[ui.selected], ui.slots[index]];
+    saveFormation();
+    ui.selected = null;
   } else ui.selected = ui.selected === index ? null : index;
   message = "";
   showFormation();
@@ -265,7 +255,6 @@ function loadSquad(index) {
   ui.squad = index;
   try { localStorage.setItem(activeSquadKey,String(index)); } catch { /* Solo para esta sesión. */ }
   ui.selected = null;
-  ui.moving = null;
   if (!squad.slots.some(Boolean)) {
     ui.squadNote = `${squad.name} está vacío: arma tu formación y pulsa «Guardar formación aquí».`;
     showFormation();
@@ -620,9 +609,32 @@ function exportReport() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// En pantallas táctiles, mantener pulsada una criatura de la formación abre su ficha.
+let pressTimer = null, pressStart = null, pressed = false;
+const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
+root.addEventListener("pointerdown", event => {
+  const slot = event.target.closest(".slot-wrap [data-slot]");
+  if (!slot || event.pointerType === "mouse") return;
+  pressStart = [event.clientX, event.clientY];
+  cancelPress();
+  pressTimer = setTimeout(() => {
+    const entry = ui.slots[Number(slot.dataset.slot)];
+    if (!entry) return;
+    pressed = true;
+    navigator.vibrate?.(12);
+    showDetails(entry.profile,"player",entry);
+  }, 480);
+});
+root.addEventListener("pointermove", event => {
+  if (pressTimer && pressStart && Math.hypot(event.clientX - pressStart[0], event.clientY - pressStart[1]) > 10) cancelPress();
+});
+for (const type of ["pointerup", "pointercancel", "pointerleave"]) root.addEventListener(type, cancelPress);
+root.addEventListener("contextmenu", event => { if (event.target.closest(".slot-wrap")) event.preventDefault(); });
+
 root.addEventListener("click", event => {
   const el = event.target.closest("button");
   if (!el) return;
+  if (pressed) { pressed = false; if (el.dataset.slot !== undefined) return; }
   if (el.dataset.pick) { place(el.dataset.pick); return; }
   if (el.dataset.details) {
     const entry = roster.find(row => row.card.id === el.dataset.details);
@@ -668,23 +680,18 @@ root.addEventListener("click", event => {
         });
       }
       break;
-    case "remove":
-      if (ui.selected === null) break;
-      ui.slots[ui.selected] = null;
+    case "slot-remove": {
+      const index = Number(el.dataset.index);
+      ui.slots[index] = null;
       ui.selected = null;
       saveFormation();
       message = "";
       showFormation();
       showRoster();
       break;
-    case "move-slot":
-      if (ui.moving !== null) { ui.selected = ui.moving; ui.moving = null; }
-      else if (ui.selected !== null && ui.slots[ui.selected]) ui.moving = ui.selected;
-      message = "";
-      showFormation();
-      break;
-    case "slot-details": {
-      const entry = ui.selected !== null ? ui.slots[ui.selected] : null;
+    }
+    case "slot-info": {
+      const entry = ui.slots[Number(el.dataset.index)];
       if (entry) showDetails(entry.profile,"player",entry);
       break;
     }
@@ -769,8 +776,7 @@ function updateFilter(event) {
 
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || dialog.open || instantDialog.open) return;
-  if (screen === "builder" && (ui.moving !== null || ui.selected !== null)) {
-    ui.moving = null;
+  if (screen === "builder" && ui.selected !== null) {
     ui.selected = null;
     showFormation();
   } else if (screen === "battle" && ui.armed) {

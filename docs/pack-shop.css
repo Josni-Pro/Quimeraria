@@ -174,3 +174,15 @@
 .pack-receipts li {font-size:.78rem;color:#d6c9b6;padding:.25rem 0;}
 
 #lab-odds .shop-rarity-list dd {white-space:normal;text-align:right;}
+
+/* Resultados de apertura en ventana */
+.pack-results-layer {position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:clamp(.6rem,3vw,2.2rem);
+  background:#07050dcc;backdrop-filter:blur(3px);animation:pack-layer-in .18s ease-out;}
+.pack-results-window {position:relative;width:min(1080px,100%);max-height:calc(100dvh - 2.4rem);overflow:auto;overscroll-behavior:contain;
+  padding:clamp(.9rem,2.5vw,1.6rem);border:1px solid #d7bc8866;border-radius:.8rem;background:#120f1b;box-shadow:0 24px 70px #000c;}
+.pack-results-window .pack-results {margin-top:0;}
+.pack-results-close {position:sticky;top:0;float:right;z-index:2;width:38px;height:38px;margin:-.3rem -.3rem .3rem .6rem;border-radius:50%;
+  border:1px solid #f0d9a988;background:#231a2c;color:#f6e7c9;font:700 22px/1 system-ui,sans-serif;cursor:pointer;}
+.pack-results-close:hover {background:#3a2a46;}
+@keyframes pack-layer-in {from {opacity:0;} to {opacity:1;}}
+@media (prefers-reduced-motion: reduce) {.pack-results-layer {animation:none;}}

@@ -22,7 +22,7 @@ La Arena y las expediciones cansan y hieren. La fatiga oscurece la ilustración,
 - **Logros.** 66 logros permanentes de descubrimiento, Forja y alquimia, colección, combate, expediciones y constancia (días jugados y días seguidos). Todos dan óbolos y muchos dan pistas o sobres.
 - **Pistas.** Revelan qué carta falta en una pareja sin descubrir del árbol de evoluciones. Se ganan en misiones y logros o se compran por 30 óbolos.
 - **Lore.** Cada carta base tiene una historia escrita (origen, vida y hazañas) y las formas reconocidas, como el Kitsune o Jörmungandr, tienen la suya. Las demás quimeras combinan los fragmentos de sus linajes con plantillas elegidas de forma estable, así que cada una tiene una historia propia (`docs/lore.js` y `docs/lore-data.js`).
-- **Árbol de evoluciones.** En la ficha de cada carta: su linaje y todas las parejas posibles, con cuántas formas puede dar cada una y cuántas descubriste. Las parejas que nunca fusionaste ocultan al otro progenitor.
+- **Árbol de evoluciones.** En la ficha de cada carta, como un mapa que se arrastra con el ratón o el dedo y se acerca con la rueda o pellizcando: los antepasados a la izquierda, la carta en el centro, cada pareja posible unida por una línea y, a su derecha, las formas que puede dar. Las parejas que nunca fusionaste ocultan al otro progenitor (`docs/tree-canvas.js`).
 - **Respaldo.** Configuración permite descargar un archivo o copiar un código con la partida y restaurarla en otro dispositivo.
 
 `node scripts/economy-sim.mjs 8 21` simula tres semanas de un jugador casual y uno activo con Arena, expediciones, Forja, sobres, curación, misiones y logros. Al final, las misiones y los logros añaden alrededor de un 60 % a lo que se gana en la Arena y las expediciones, y curar cuesta entre un 15 y un 20 % de lo que da la Arena.
@@ -168,6 +168,7 @@ node --test tests/saved-lists.mjs
 node --test tests/backup.mjs
 node --test tests/progression.mjs
 node --test tests/lore.mjs
+node --test tests/interface.mjs
 ```
 
 Las pruebas cubren probabilidades y progresión, la mejora de las quimeras, el tutorial, las expediciones por tiempo, ilustraciones y linajes, migración de partidas, consumo de recursos y recuperación de una revelación pendiente. Tras ajustar los costos, revisa la distribución de rarezas, la garantía de los sobres y la recuperación de moneda.
